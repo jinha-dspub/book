@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w09 TP = SP + VP 피토관 · U자관 마노미터 실험실</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span>덕트 피토관 & U자관 물기둥 3개 (송풍기 앞뒤 SP 부호 반전)</span>
+        <span class="embed-badge">Canvas FluidColumn + FlowField</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="피토관과 U자관 물기둥 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="kpi-grid">
+        <div class="kpi-box">
+          <div class="kpi-label">전압 TP = SP + VP</div>
+          <div class="kpi-value" id="kpi-tp">-31.5 mmH₂O</div>
+        </div>
+        <div class="kpi-box" id="kpi-sp-box">
+          <div class="kpi-label">정압 SP (송풍기 앞 − / 뒤 +)</div>
+          <div class="kpi-value" id="kpi-sp">-64.5 mmH₂O</div>
+        </div>
+        <div class="kpi-box is-accent">
+          <div class="kpi-label">동압 VP (항상 양수 +)</div>
+          <div class="kpi-value" id="kpi-vp">+33.0 mmH₂O</div>
+        </div>
+        <div class="kpi-box is-ok">
+          <div class="kpi-label">유속 v = 4.043√VP</div>
+          <div class="kpi-value" id="kpi-v">23.2 m/s</div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>피토관 측정 위치</span></div>
+        <div class="toggle-row">
+          <button type="button" class="chip-btn active" id="pos-suction">송풍기 앞 (흡입 SP −)</button>
+          <button type="button" class="chip-btn" id="pos-narrow">좁은 덕트 (VP↑ SP↓)</button>
+          <button type="button" class="chip-btn" id="pos-discharge">송풍기 뒤 (토출 SP +)</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>덕트 기준 유속 v</span>
+          <span class="control-val" id="val-v">23.2 m/s</span>
+        </div>
+        <input type="range" id="sl-v" min="5" max="30" step="0.2" value="23.2">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>공기 온도 t (비중량 γ 보정)</span>
+          <span class="control-val" id="val-t">21 ℃ (γ=1.200)</span>
+        </div>
+        <input type="range" id="sl-t" min="0" max="80" step="1" value="21">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>기출 프리셋</span></div>
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-2019">2019 기출 (SP −64.5 / TP −31.5)</button>
+          <button type="button" class="chip-btn" id="pre-2020">2020 기출 (65℃ · 15 m/s)</button>
+          <button type="button" class="chip-btn" id="pre-fan">토출측 (SP +45)</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        송풍기 앞(흡입측)에서는 SP와 TP 모두 음수지만, VP = TP − SP = (−31.5) − (−64.5) = +33.0 mmH₂O로 항상 양수입니다!
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+      const flow = new window.IHPhysics.FlowFieldEngine(95);
+
+      const st = {
+        pos: 'suction', // 'suction' | 'narrow' | 'discharge'
+        vBase: 23.2,
+        tempC: 21,
+        litTerm: null
+      };
+
+      const spSpring = new window.IHPhysics.SpringValue(-64.5, 85, 11);
+      const vpSpring = new window.IHPhysics.SpringValue(33.0, 85, 11);
+      const tpSpring = new window.IHPhysics.SpringValue(-31.5, 85, 11);
+
+      const slV = document.getElementById('sl-v');
+      const slT = document.getElementById('sl-t');
+
+      function compute() {
+        const gamma = 1.293 * (273 / (273 + st.tempC));
+        const g = 9.81;
+        const vEff = st.pos === 'narrow' ? Math.min(36, st.vBase * 1.35) : st.vBase;
+        const vp = (gamma * vEff * vEff) / (2 * g);
+        let sp = 0;
+        if (st.pos === 'suction') {
+          sp = -31.5 - vp; // Keeps TP around -31.5 at default 2019 exam values
+        } else if (st.pos === 'narrow') {
+          // Bernoulli trade-off: TP conserved (~ -31.5), higher VP pushes SP deeper negative
+          sp = -31.5 - vp;
+        } else {
+          sp = 45.0;
+        }
+        const tp = sp + vp;
+        const vCalc = Math.sqrt((2 * g * vp) / gamma);
+        return { gamma, vEff, vp, sp, tp, vCalc };
+      }
+
+      function updateUI() {
+        const m = compute();
+        spSpring.setTarget(m.sp);
+        vpSpring.setTarget(m.vp);
+        tpSpring.setTarget(m.tp);
+
+        document.getElementById('val-v').textContent = m.vEff.toFixed(1) + ' m/s';
+        document.getElementById('val-t').textContent =
+          st.tempC + ' ℃ (γ=' + m.gamma.toFixed(3) + ')';
+
+        document.getElementById('kpi-tp').textContent = (m.tp >= 0 ? '+' : '') + m.tp.toFixed(1) + ' mmH₂O';
+        document.getElementById('kpi-sp').textContent = (m.sp >= 0 ? '+' : '') + m.sp.toFixed(1) + ' mmH₂O';
+        document.getElementById('kpi-vp').textContent = '+' + m.vp.toFixed(1) + ' mmH₂O';
+        document.getElementById('kpi-v').textContent = m.vCalc.toFixed(1) + ' m/s';
+
+        const spBox = document.getElementById('kpi-sp-box');
+        spBox.classList.remove('is-danger', 'is-ok');
+        spBox.classList.add(m.sp < 0 ? 'is-danger' : 'is-ok');
+
+        ['suction', 'narrow', 'discharge'].forEach(function (k) {
+          document.getElementById('pos-' + k).classList.toggle('active', st.pos === k);
+        });
+
+        const note = document.getElementById('insight-note');
+        if (st.pos === 'suction') {
+          note.textContent =
+            '송풍기 앞(흡입측)은 빨아들이는 구간이라 정압(SP)이 음수(−)입니다. 그래도 동압(VP)은 운동에너지라 항상 양수(+)!';
+        } else if (st.pos === 'narrow') {
+          note.textContent =
+            '덕트가 좁아지면 연속방정식(Q=Av)으로 유속이 빨라져 동압(VP)이 급증하고, 베르누이 정리로 정압(SP)은 그만큼 더 낮아집니다.';
+        } else {
+          note.textContent =
+            '송풍기를 통과하면 팬이 에너지를 불어넣어 정압(SP) 부호가 음(−)에서 양(+)으로 뒤집힙니다. 동압(VP)은 여전히 양수(+)입니다.';
+        }
+      }
+
+      flow.init(function () {
+        return { x: Math.random() * 520, y: 78 + (Math.random() - 0.5) * 44, size: 1.7 };
+      });
+
+      function drawUTube(ctx, cx, topY, height, value, label, unitColor, lit) {
+        const tubeW = 14;
+        const gap = 26;
+        const leftX = cx - gap / 2;
+        const rightX = cx + gap / 2;
+        const midY = topY + height * 0.52;
+        const maxShift = height * 0.36;
+        const shift = Math.max(-maxShift, Math.min(maxShift, (value / 110) * maxShift));
+
+        // Frame box
+        ctx.fillStyle = lit ? 'rgba(192, 86, 33, 0.08)' : P.surface;
+        ctx.strokeStyle = lit ? P.accent : P.grid;
+        ctx.lineWidth = lit ? 2.5 : 1;
+        ctx.fillRect(cx - 46, topY - 22, 92, height + 54);
+        ctx.strokeRect(cx - 46, topY - 22, 92, height + 54);
+
+        // Zero reference line
+        ctx.strokeStyle = P.grid;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(cx - 38, midY);
+        ctx.lineTo(cx + 38, midY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // U-tube glass outline
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(leftX - tubeW / 2, topY);
+        ctx.lineTo(leftX - tubeW / 2, topY + height - 12);
+        ctx.arc(cx, topY + height - 12, gap / 2 + tubeW / 2, Math.PI, 0, true);
+        ctx.lineTo(rightX + tubeW / 2, topY);
+        ctx.stroke();
+
+        // Liquid fill (left leg moves up when negative, right leg moves up when positive)
+        const leftLevel = midY + shift;
+        const rightLevel = midY - shift;
+
+        ctx.strokeStyle = unitColor;
+        ctx.lineWidth = tubeW - 4;
+        ctx.lineCap = 'butt';
+        ctx.beginPath();
+        ctx.moveTo(leftX, leftLevel);
+        ctx.lineTo(leftX, topY + height - 12);
+        ctx.arc(cx, topY + height - 12, gap / 2, Math.PI, 0, true);
+        ctx.lineTo(rightX, rightLevel);
+        ctx.stroke();
+
+        // Labels
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = lit ? P.accent : P.navy;
+        ctx.textAlign = 'center';
+        ctx.fillText(label, cx, topY - 7);
+
+        ctx.fillStyle = unitColor;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillText((value >= 0 ? '+' : '') + value.toFixed(1), cx, topY + height + 24);
+        ctx.textAlign = 'left';
+      }
+
+      let lastTime = performance.now();
+      let fanAngle = 0;
+
+      function frame(now) {
+        const dt = (now - lastTime) / 1000;
+        lastTime = now;
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        const m = compute();
+
+        const spVal = spSpring.step(dt);
+        const vpVal = vpSpring.step(dt);
+        const tpVal = tpSpring.step(dt);
+        fanAngle += dt * (3 + m.vEff * 0.25);
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        // Duct layout (top band)
+        const ductY = 74;
+        const halfH = 30;
+        const narrowHalfH = 18;
+        const fanX = w * 0.62;
+
+        // Duct path with contraction zone in middle-left
+        ctx.fillStyle = P.tint;
+        ctx.beginPath();
+        ctx.moveTo(16, ductY - halfH);
+        ctx.lineTo(w * 0.28, ductY - halfH);
+        ctx.lineTo(w * 0.34, ductY - narrowHalfH);
+        ctx.lineTo(w * 0.48, ductY - narrowHalfH);
+        ctx.lineTo(w * 0.54, ductY - halfH);
+        ctx.lineTo(w - 16, ductY - halfH);
+        ctx.lineTo(w - 16, ductY + halfH);
+        ctx.lineTo(w * 0.54, ductY + halfH);
+        ctx.lineTo(w * 0.48, ductY + narrowHalfH);
+        ctx.lineTo(w * 0.34, ductY + narrowHalfH);
+        ctx.lineTo(w * 0.28, ductY + halfH);
+        ctx.lineTo(16, ductY + halfH);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        // Advect airflow particles inside duct
+        flow.step(
+          dt,
+          function (px, py) {
+            const inNarrow = px > w * 0.31 && px < w * 0.51;
+            const speed = (inNarrow ? st.vBase * 1.35 : st.vBase) * 7.5;
+            const targetY = ductY + (py - ductY) * (inNarrow ? 0.96 : 1.0);
+            return { vx: speed, vy: (targetY - py) * 4 };
+          },
+          function () {
+            return { x: 18, y: ductY + (Math.random() - 0.5) * 46, size: 1.6 };
+          },
+          function (p) {
+            return p.x > w - 18 || p.age > 4;
+          }
+        );
+        flow.draw(ctx, function (p) {
+          return p.x < fanX ? P.navy3 : P.ok;
+        });
+
+        // Spinning Fan housing
+        ctx.save();
+        ctx.translate(fanX, ductY);
+        ctx.fillStyle = P.navy;
+        ctx.beginPath();
+        ctx.arc(0, 0, 34, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 3;
+        for (let b = 0; b < 6; b++) {
+          const a = fanAngle + (b * Math.PI) / 3;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(Math.cos(a) * 24, Math.sin(a) * 24);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Zone labels
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillStyle = P.danger;
+        ctx.fillText('흡입측 (SP < 0)', 22, 32);
+        ctx.fillStyle = P.navy;
+        ctx.fillText('수축부', w * 0.37, 32);
+        ctx.fillText('송풍기', fanX - 18, 32);
+        ctx.fillStyle = P.ok;
+        ctx.fillText('토출측 (SP > 0)', fanX + 46, 32);
+
+        // Active Pitot probe position
+        const probeX =
+          st.pos === 'suction' ? w * 0.17 : st.pos === 'narrow' ? w * 0.41 : w * 0.80;
+
+        // Draw Pitot probe L-shape facing upstream (left)
+        ctx.strokeStyle = P.accent;
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.moveTo(probeX, ductY + halfH + 14);
+        ctx.lineTo(probeX, ductY);
+        ctx.lineTo(probeX - 18, ductY);
+        ctx.stroke();
+
+        // 3 U-tube Manometers below duct
+        const uTop = 156;
+        const uH = Math.max(115, h - 200);
+        drawUTube(ctx, w * 0.20, uTop, uH, spVal, '정압 SP', spVal < 0 ? P.danger : P.ok, st.litTerm === 'sp');
+        drawUTube(ctx, w * 0.50, uTop, uH, tpVal, '전압 TP', P.navyMid, st.litTerm === 'tp');
+        drawUTube(ctx, w * 0.80, uTop, uH, vpVal, '동압 VP (+)', P.accent, st.litTerm === 'vp' || st.litTerm === 'vel');
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('pos-suction').addEventListener('click', function () {
+        st.pos = 'suction';
+        updateUI();
+      });
+      document.getElementById('pos-narrow').addEventListener('click', function () {
+        st.pos = 'narrow';
+        updateUI();
+      });
+      document.getElementById('pos-discharge').addEventListener('click', function () {
+        st.pos = 'discharge';
+        updateUI();
+      });
+
+      slV.addEventListener('input', function () {
+        st.vBase = parseFloat(slV.value);
+        updateUI();
+      });
+      slT.addEventListener('input', function () {
+        st.tempC = parseInt(slT.value, 10);
+        updateUI();
+      });
+
+      document.getElementById('pre-2019').addEventListener('click', function () {
+        st.pos = 'suction';
+        st.vBase = 23.2;
+        st.tempC = 21;
+        slV.value = '23.2';
+        slT.value = '21';
+        updateUI();
+      });
+      document.getElementById('pre-2020').addEventListener('click', function () {
+        st.pos = 'suction';
+        st.vBase = 15.0;
+        st.tempC = 65;
+        slV.value = '15.0';
+        slT.value = '65';
+        updateUI();
+      });
+      document.getElementById('pre-fan').addEventListener('click', function () {
+        st.pos = 'discharge';
+        st.vBase = 18.0;
+        st.tempC = 21;
+        slV.value = '18.0';
+        slT.value = '21';
+        updateUI();
+      });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

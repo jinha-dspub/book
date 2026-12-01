@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w10 외부식 후드 Dalla Valle 기류장 실험실</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span id="stage-title">외부식 후드 흡입 기류장 (등속도선 + 실시간 유선)</span>
+        <span class="embed-badge">Canvas FlowFieldEngine</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="외부식 후드 기류 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="kpi-grid">
+        <div class="kpi-box is-accent">
+          <div class="kpi-label">필요 송풍량 Q (m³/s)</div>
+          <div class="kpi-value" id="kpi-qs">2.57 m³/s</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">분당 환산 Q (×60)</div>
+          <div class="kpi-value" id="kpi-qm">154.3 m³/min</div>
+        </div>
+        <div class="kpi-box" id="kpi-ratio-box">
+          <div class="kpi-label">기준(0.3m·무플랜지) 대비</div>
+          <div class="kpi-value" id="kpi-ratio">1.00배</div>
+        </div>
+        <div class="kpi-box" id="kpi-valid-box">
+          <div class="kpi-label">유효범위 (x ≤ 1.5D)</div>
+          <div class="kpi-value" id="kpi-valid">적합</div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>제어거리 x (개구면 → 오염원)</span>
+          <span class="control-val" id="val-x">0.30 m</span>
+        </div>
+        <input type="range" id="sl-x" min="0.10" max="0.80" step="0.01" value="0.30">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>제어속도 Vc</span>
+          <span class="control-val" id="val-vc">1.00 m/s</span>
+        </div>
+        <input type="range" id="sl-vc" min="0.25" max="1.50" step="0.05" value="1.00">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>후드 개구면적 A (직경 D 환산)</span>
+          <span class="control-val" id="val-a">0.071 m² (D=0.30m)</span>
+        </div>
+        <input type="range" id="sl-a" min="0.05" max="0.60" step="0.01" value="0.07">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>설치 조건 & 모드</span></div>
+        <div class="toggle-row">
+          <button type="button" id="btn-flange" class="chip-btn accent">플랜지 OFF</button>
+          <button type="button" id="btn-table" class="chip-btn">작업대 밀착 OFF</button>
+          <button type="button" id="btn-blow" class="chip-btn">불기(30D) vs 빨기(1D)</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>빠른 프리셋</span></div>
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-base">기본 (0.3m)</button>
+          <button type="button" class="chip-btn" id="pre-2x">거리 2배 (0.6m)</button>
+          <button type="button" class="chip-btn" id="pre-flange">플랜지 25% 절감</button>
+          <button type="button" class="chip-btn" id="pre-exam">2020 기출 (작업대+플랜지)</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        거리를 0.30 m에서 0.60 m로 2배 늘리면 10x² 항이 4배 커져 풍량이 급증합니다. 플랜지를 켜면 뒤쪽 헛공기가 차단됩니다.
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+      const flow = new window.IHPhysics.FlowFieldEngine(150);
+
+      const st = {
+        x: 0.30,
+        vc: 1.00,
+        area: 0.071,
+        flange: false,
+        table: false,
+        blowCompare: false,
+        litTerm: null
+      };
+
+      const slX = document.getElementById('sl-x');
+      const slVc = document.getElementById('sl-vc');
+      const slA = document.getElementById('sl-a');
+      const btnFlange = document.getElementById('btn-flange');
+      const btnTable = document.getElementById('btn-table');
+      const btnBlow = document.getElementById('btn-blow');
+
+      function computeMetrics() {
+        const D = Math.sqrt((4 * st.area) / Math.PI);
+        let q = 0;
+        let formulaLabel = '';
+        if (!st.table && !st.flange) {
+          q = st.vc * (10 * st.x * st.x + st.area);
+          formulaLabel = 'Q = Vc(10x² + A)';
+        } else if (!st.table && st.flange) {
+          q = 0.75 * st.vc * (10 * st.x * st.x + st.area);
+          formulaLabel = 'Q = 0.75·Vc(10x² + A) [−25%]';
+        } else if (st.table && !st.flange) {
+          q = st.vc * (5 * st.x * st.x + st.area);
+          formulaLabel = 'Q = Vc(5x² + A) [작업대 밀착]';
+        } else {
+          q = 0.5 * st.vc * (10 * st.x * st.x + st.area);
+          formulaLabel = 'Q = 0.5·Vc(10x² + A) [−50%]';
+        }
+        const baseQ = st.vc * (10 * 0.30 * 0.30 + st.area);
+        return {
+          D,
+          q,
+          qMin: q * 60,
+          ratio: q / baseQ,
+          valid: st.x <= 1.5 * D + 1e-6,
+          maxValid: 1.5 * D,
+          formulaLabel
+        };
+      }
+
+      function updateUI() {
+        const m = computeMetrics();
+        document.getElementById('val-x').textContent = st.x.toFixed(2) + ' m';
+        document.getElementById('val-vc').textContent = st.vc.toFixed(2) + ' m/s';
+        document.getElementById('val-a').textContent =
+          st.area.toFixed(3) + ' m² (D=' + m.D.toFixed(2) + 'm)';
+
+        document.getElementById('kpi-qs').textContent = m.q.toFixed(3) + ' m³/s';
+        document.getElementById('kpi-qm').textContent = m.qMin.toFixed(1) + ' m³/min';
+        document.getElementById('kpi-ratio').textContent = m.ratio.toFixed(2) + '배';
+
+        const validBox = document.getElementById('kpi-valid-box');
+        const validEl = document.getElementById('kpi-valid');
+        validBox.classList.remove('is-ok', 'is-danger');
+        if (m.valid) {
+          validBox.classList.add('is-ok');
+          validEl.textContent = '유효 (≤' + m.maxValid.toFixed(2) + 'm)';
+        } else {
+          validBox.classList.add('is-danger');
+          validEl.textContent = '1.5D 초과!';
+        }
+
+        btnFlange.classList.toggle('active', st.flange);
+        btnFlange.textContent = st.flange ? '플랜지 ON (×0.75)' : '플랜지 OFF';
+        btnTable.classList.toggle('active', st.table);
+        btnTable.textContent = st.table ? '작업대 밀착 ON' : '작업대 밀착 OFF';
+        btnBlow.classList.toggle('active', st.blowCompare);
+        btnBlow.textContent = st.blowCompare ? '불기(30D) vs 빨기(1D) 비교 중' : '불기(30D) vs 빨기(1D)';
+
+        const stageTitle = document.getElementById('stage-title');
+        stageTitle.textContent = st.blowCompare
+          ? '기류 10% 감쇠 거리 비교: 불어내기(30D) vs 빨아들이기(1D)'
+          : m.formulaLabel;
+
+        const note = document.getElementById('insight-note');
+        if (st.blowCompare) {
+          note.textContent =
+            '불어내기(Blowing)는 제트가 직진해 직경의 30배 거리까지 10% 속도를 유지하지만, 빨아들이기(Exhausting)는 사방에서 공기가 몰려 불과 1배(1D) 거리에서 10%로 급감합니다.';
+        } else if (!m.valid) {
+          note.textContent =
+            '현재 거리 x(' + st.x.toFixed(2) + 'm)가 유효범위 1.5D(' + m.maxValid.toFixed(2) + 'm)를 넘었습니다! 외부식 후드는 오염원에 바짝 붙여야 합니다.';
+        } else if (st.table && st.flange) {
+          note.textContent =
+            '작업대 바닥 + 플랜지가 뒤쪽·아래쪽 헛공기를 모두 차단해 자유공간 대비 필요 송풍량이 50% 절감됩니다 (0.5·Vc(10x²+A)).';
+        } else if (st.flange) {
+          note.textContent =
+            '플랜지가 후드 뒤쪽에서 들어오는 헛공기 유선을 잘라내어 같은 제어속도를 25% 적은 풍량으로 달성합니다.';
+        } else {
+          note.textContent =
+            '뒤쪽 360°에서 헛공기가 함께 빨려 들어오고 있습니다. 거리를 2배 늘리면 필요한 구면 면적(10x²)이 4배로 폭증합니다.';
+        }
+      }
+
+      function spawnParticle(w, h) {
+        const hoodX = w * 0.28;
+        const hoodY = st.table ? h * 0.68 : h * 0.50;
+        if (st.blowCompare) {
+          const isTop = Math.random() < 0.5;
+          if (isTop) {
+            // Blowing jet from left
+            return {
+              x: w * 0.16 + Math.random() * 14,
+              y: h * 0.28 + (Math.random() - 0.5) * 18,
+              lane: 'blow',
+              size: 1.9
+            };
+          }
+          // Exhausting sink on bottom
+          const ang = Math.random() * Math.PI * 2;
+          const r = 40 + Math.random() * 110;
+          return {
+            x: w * 0.18 + Math.cos(ang) * r,
+            y: h * 0.72 + Math.sin(ang) * r,
+            lane: 'suck',
+            size: 1.8
+          };
+        }
+
+        // Standard hood exhaust particle
+        let angle;
+        if (st.flange && st.table) {
+          angle = -Math.random() * (Math.PI * 0.48); // upper-right quadrant
+        } else if (st.flange) {
+          angle = (Math.random() - 0.5) * Math.PI * 0.94; // right hemisphere
+        } else if (st.table) {
+          angle = -Math.random() * Math.PI; // upper hemisphere
+        } else {
+          angle = Math.random() * Math.PI * 2; // full 360
+        }
+        const radius = 55 + Math.random() * Math.min(w * 0.62, 260);
+        return {
+          x: hoodX + Math.cos(angle) * radius,
+          y: hoodY + Math.sin(angle) * radius,
+          rear: Math.cos(angle) < -0.05,
+          size: 1.8
+        };
+      }
+
+      let lastW = 540;
+      let lastH = 380;
+      flow.init(function () {
+        return spawnParticle(lastW, lastH);
+      });
+
+      function drawBlowCompare(ctx, w, h) {
+        // Divider
+        ctx.strokeStyle = P.grid;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(16, h * 0.5);
+        ctx.lineTo(w - 16, h * 0.5);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        const ductX = w * 0.16;
+        const topY = h * 0.28;
+        const botY = h * 0.72;
+        const Dpx = 26;
+
+        // Top: Blowing jet cone reaching far right (30D)
+        ctx.fillStyle = 'rgba(43, 106, 143, 0.14)';
+        ctx.beginPath();
+        ctx.moveTo(ductX, topY - Dpx / 2);
+        ctx.lineTo(w - 28, topY - 46);
+        ctx.lineTo(w - 28, topY + 46);
+        ctx.lineTo(ductX, topY + Dpx / 2);
+        ctx.closePath();
+        ctx.fill();
+
+        // 10% velocity marker at 30D
+        ctx.strokeStyle = P.accent;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(w - 42, topY - 48);
+        ctx.lineTo(w - 42, topY + 48);
+        ctx.stroke();
+
+        // Bottom: Exhausting 10% bubble at 1D!
+        ctx.fillStyle = 'rgba(192, 86, 33, 0.16)';
+        ctx.strokeStyle = P.accent;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(ductX + Dpx * 0.9, botY, Dpx * 1.15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Draw both ducts
+        [topY, botY].forEach(function (yy) {
+          ctx.fillStyle = P.navy;
+          ctx.fillRect(16, yy - Dpx / 2, ductX - 16, Dpx);
+        });
+
+        // Labels
+        ctx.font = 'bold 13px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('불어내기 (Blow) — 제트 직진', 20, 26);
+        ctx.fillStyle = P.accent;
+        ctx.fillText('10% 속도 = 30D 거리까지 도달!', w - 210, topY - 56);
+
+        ctx.fillStyle = P.navy;
+        ctx.fillText('빨아들이기 (Exhaust) — 사방에서 흡입', 20, h * 0.5 + 24);
+        ctx.fillStyle = P.accent;
+        ctx.fillText('10% 속도 = 불과 1D 거리에서 급감!', ductX + 46, botY - 34);
+      }
+
+      function drawHoodScene(ctx, w, h) {
+        const m = computeMetrics();
+        const hoodX = w * 0.28;
+        const hoodY = st.table ? h * 0.68 : h * 0.50;
+        const pxPerM = Math.min(w * 0.58, 300) / 0.85;
+        const halfOpening = Math.max(16, Math.min(44, (m.D * pxPerM) / 2));
+        const xPx = st.x * pxPerM;
+
+        // Subtle grid
+        ctx.strokeStyle = P.grid;
+        ctx.lineWidth = 0.7;
+        for (let gx = 40; gx < w; gx += 40) {
+          ctx.beginPath();
+          ctx.moveTo(gx, 0);
+          ctx.lineTo(gx, h);
+          ctx.stroke();
+        }
+        for (let gy = 40; gy < h; gy += 40) {
+          ctx.beginPath();
+          ctx.moveTo(0, gy);
+          ctx.lineTo(w, gy);
+          ctx.stroke();
+        }
+
+        // Workbench surface if table mode ON
+        if (st.table) {
+          ctx.fillStyle = '#E6EDF2';
+          ctx.fillRect(0, hoodY + halfOpening, w, h - (hoodY + halfOpening));
+          ctx.strokeStyle = P.navy;
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(0, hoodY + halfOpening);
+          ctx.lineTo(w, hoodY + halfOpening);
+          ctx.stroke();
+          ctx.font = 'bold 12px NanumGothic, sans-serif';
+          ctx.fillStyle = P.navy;
+          ctx.fillText('작업대 표면 (하부 유입 차단)', 16, hoodY + halfOpening + 22);
+        }
+
+        // Isovelocity contour arcs (100%, 50%, 25%, 10%)
+        const contours = [
+          { r: xPx * 0.35, lbl: '50% V', alpha: 0.22 },
+          { r: xPx * 0.68, lbl: '25% V', alpha: 0.15 },
+          { r: xPx, lbl: 'Vc (오염원)', alpha: 0.11, isTarget: true }
+        ];
+        contours.forEach(function (c) {
+          ctx.save();
+          ctx.beginPath();
+          const startAng = st.table ? -Math.PI : (st.flange ? -Math.PI * 0.48 : 0);
+          const endAng = st.table ? 0 : (st.flange ? Math.PI * 0.48 : Math.PI * 2);
+          if (st.table && st.flange) {
+            ctx.arc(hoodX, hoodY, Math.max(12, c.r), -Math.PI * 0.48, 0);
+          } else {
+            ctx.arc(hoodX, hoodY, Math.max(12, c.r), startAng, endAng);
+          }
+          ctx.strokeStyle =
+            c.isTarget || st.litTerm === 'dist' || st.litTerm === 'vc'
+              ? P.accent
+              : P.navy3;
+          ctx.lineWidth = c.isTarget ? 2.4 : 1.3;
+          ctx.setLineDash(c.isTarget ? [] : [4, 4]);
+          ctx.stroke();
+          ctx.restore();
+        });
+
+        // 1.5D validity boundary line
+        const validX = hoodX + m.maxValid * pxPerM;
+        if (validX < w - 16) {
+          ctx.save();
+          ctx.strokeStyle = m.valid ? P.navy4 : P.danger;
+          ctx.lineWidth = 1.4;
+          ctx.setLineDash([6, 4]);
+          ctx.beginPath();
+          ctx.moveTo(validX, 20);
+          ctx.lineTo(validX, st.table ? hoodY + halfOpening : h - 20);
+          ctx.stroke();
+          ctx.font = 'bold 11px NanumGothic, sans-serif';
+          ctx.fillStyle = m.valid ? P.muted : P.danger;
+          ctx.fillText('유효한계 1.5D (' + m.maxValid.toFixed(2) + 'm)', validX - 46, 16);
+          ctx.restore();
+        }
+
+        // Draw duct body
+        ctx.fillStyle = P.navy;
+        ctx.fillRect(14, hoodY - halfOpening, hoodX - 14, halfOpening * 2);
+
+        // Highlight opening face (A)
+        ctx.strokeStyle = st.litTerm === 'area' ? P.accent : '#FFFFFF';
+        ctx.lineWidth = st.litTerm === 'area' ? 5 : 3;
+        ctx.beginPath();
+        ctx.moveTo(hoodX, hoodY - halfOpening);
+        ctx.lineTo(hoodX, hoodY + halfOpening);
+        ctx.stroke();
+
+        // Draw flange plates if ON
+        if (st.flange) {
+          const flangeH = halfOpening * 1.15;
+          ctx.fillStyle = st.litTerm === 'flange' ? P.accent : P.navyMid;
+          ctx.fillRect(hoodX - 5, hoodY - halfOpening - flangeH, 8, flangeH);
+          if (!st.table) {
+            ctx.fillRect(hoodX - 5, hoodY + halfOpening, 8, flangeH);
+          }
+          ctx.font = 'bold 12px NanumGothic, sans-serif';
+          ctx.fillStyle = P.accent;
+          ctx.fillText('플랜지 (후면 헛공기 차단)', hoodX - 72, hoodY - halfOpening - flangeH - 8);
+        }
+
+        // Contaminant source dot at distance x
+        const srcX = Math.min(w - 28, hoodX + xPx);
+        ctx.beginPath();
+        ctx.arc(srcX, hoodY, 9, 0, Math.PI * 2);
+        ctx.fillStyle = P.accent;
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.stroke();
+
+        // Distance dimension arrow x
+        const dimY = hoodY + halfOpening + (st.table ? -12 : 28);
+        ctx.strokeStyle = st.litTerm === 'dist' ? P.accent : P.navy;
+        ctx.lineWidth = st.litTerm === 'dist' ? 3 : 1.8;
+        ctx.beginPath();
+        ctx.moveTo(hoodX, dimY);
+        ctx.lineTo(srcX, dimY);
+        ctx.stroke();
+
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = st.litTerm === 'dist' ? P.accent : P.navy;
+        ctx.fillText('x = ' + st.x.toFixed(2) + ' m', (hoodX + srcX) / 2 - 26, dimY - 6);
+
+        ctx.fillStyle = P.accent;
+        ctx.fillText('오염원 (Vc=' + st.vc.toFixed(2) + ' m/s)', srcX - 48, hoodY - 16);
+      }
+
+      let lastTime = performance.now();
+      function frame(now) {
+        const dt = (now - lastTime) / 1000;
+        lastTime = now;
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        lastW = w;
+        lastH = h;
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        if (st.blowCompare) {
+          drawBlowCompare(ctx, w, h);
+          flow.step(
+            dt,
+            function (px, py, p) {
+              if (p.lane === 'blow') {
+                const spread = (py - h * 0.28) * 0.32;
+                return { vx: 165 * Math.max(0.25, 1 - (px - w * 0.16) / (w * 0.9)), vy: spread };
+              }
+              const sx = w * 0.18;
+              const sy = h * 0.72;
+              const dx = sx - px;
+              const dy = sy - py;
+              const dist = Math.max(12, Math.hypot(dx, dy));
+              const spd = Math.min(180, 4200 / (dist * dist * 0.03 + 12));
+              return { vx: (dx / dist) * spd, vy: (dy / dist) * spd };
+            },
+            function () {
+              return spawnParticle(w, h);
+            },
+            function (p) {
+              if (p.lane === 'blow') return p.x > w - 18 || p.age > 3.2;
+              return Math.hypot(p.x - w * 0.18, p.y - h * 0.72) < 16 || p.age > 3.2;
+            }
+          );
+          flow.draw(ctx, function (p) {
+            return p.lane === 'blow' ? P.navyMid : P.accent;
+          });
+        } else {
+          drawHoodScene(ctx, w, h);
+          const hoodX = w * 0.28;
+          const hoodY = st.table ? h * 0.68 : h * 0.50;
+          const strength = 110 + st.vc * 85;
+          flow.step(
+            dt,
+            function (px, py) {
+              const dx = hoodX - px;
+              const dy = hoodY - py;
+              const dist = Math.max(12, Math.hypot(dx, dy));
+              const spd = Math.min(220, (strength * 140) / (dist * 1.15 + 18));
+              return { vx: (dx / dist) * spd, vy: (dy / dist) * spd };
+            },
+            function () {
+              return spawnParticle(w, h);
+            },
+            function (p) {
+              const hit = Math.hypot(p.x - hoodX, p.y - hoodY) < 18;
+              const blockedRear = st.flange && p.x < hoodX - 6;
+              const blockedFloor = st.table && p.y > hoodY + 18;
+              return hit || blockedRear || blockedFloor || p.age > 3.5;
+            }
+          );
+          flow.draw(ctx, function (p) {
+            if (!st.flange && p.x < hoodX) return P.danger; // wasted rear air!
+            return st.litTerm === 'vc' ? P.accent : P.navyMid;
+          });
+        }
+
+        requestAnimationFrame(frame);
+      }
+
+      slX.addEventListener('input', function () {
+        st.x = parseFloat(slX.value);
+        st.blowCompare = false;
+        updateUI();
+      });
+      slVc.addEventListener('input', function () {
+        st.vc = parseFloat(slVc.value);
+        st.blowCompare = false;
+        updateUI();
+      });
+      slA.addEventListener('input', function () {
+        st.area = parseFloat(slA.value);
+        st.blowCompare = false;
+        updateUI();
+      });
+      btnFlange.addEventListener('click', function () {
+        st.flange = !st.flange;
+        st.blowCompare = false;
+        flow.init(function () { return spawnParticle(lastW, lastH); });
+        updateUI();
+      });
+      btnTable.addEventListener('click', function () {
+        st.table = !st.table;
+        st.blowCompare = false;
+        flow.init(function () { return spawnParticle(lastW, lastH); });
+        updateUI();
+      });
+      btnBlow.addEventListener('click', function () {
+        st.blowCompare = !st.blowCompare;
+        flow.init(function () { return spawnParticle(lastW, lastH); });
+        updateUI();
+      });
+
+      function applyPreset(x, vc, area, flange, table) {
+        st.x = x;
+        st.vc = vc;
+        st.area = area;
+        st.flange = flange;
+        st.table = table;
+        st.blowCompare = false;
+        slX.value = String(x);
+        slVc.value = String(vc);
+        slA.value = String(area);
+        flow.init(function () { return spawnParticle(lastW, lastH); });
+        updateUI();
+      }
+
+      document.getElementById('pre-base').addEventListener('click', function () {
+        applyPreset(0.30, 1.00, 0.071, false, false);
+      });
+      document.getElementById('pre-2x').addEventListener('click', function () {
+        applyPreset(0.60, 1.00, 0.071, false, false);
+      });
+      document.getElementById('pre-flange').addEventListener('click', function () {
+        applyPreset(0.50, 1.00, 0.071, true, false);
+      });
+      document.getElementById('pre-exam').addEventListener('click', function () {
+        applyPreset(0.25, 0.50, 0.50, true, true);
+      });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

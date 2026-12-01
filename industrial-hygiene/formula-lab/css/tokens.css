@@ -1,0 +1,45 @@
+/* Design tokens — synced with shared/theme/palette.md */
+:root {
+  --bg: #FDFDFB;
+  --surface: #FFFFFF;
+  --surface-tint: #EEF5FA;
+  --ink: #1C2B36;
+  --navy: #12354F;
+  --navy-mid: #2B6A8F;
+  --navy-1: #12354F;
+  --navy-2: #24557A;
+  --navy-3: #3F7A9E;
+  --navy-4: #7FA6C3;
+  --navy-5: #C9DCEA;
+  --accent: #C05621;
+  --accent-bg: #FFF4EC;
+  --danger: #B4544E;
+  --danger-bg: #FDF0EF;
+  --ok: #1E6B52;
+  --ok-bg: #ECF7F2;
+  --muted: #64798A;
+  --grid: #D7E1E8;
+  --radius: 10px;
+  --radius-sm: 6px;
+  --shadow: 0 2px 10px rgba(18, 53, 79, 0.06);
+  --font-sans: "NanumGothic", "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "NanumGothicCoding", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  line-height: 1.62;
+  -webkit-font-smoothing: antialiased;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}

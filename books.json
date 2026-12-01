@@ -23,7 +23,14 @@
       "pdf": "산업위생-총론.pdf",
       "epub": "산업위생-총론.epub"
     },
-    "extras": []
+    "extras": [
+      {
+        "src": "../../visual_book/dist",
+        "dst": "formula-lab",
+        "site": true,
+        "label": "공식 인터랙티브 북"
+      }
+    ]
   },
   {
     "slug": "ai-thesis",

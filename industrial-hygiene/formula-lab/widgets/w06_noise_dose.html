@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w06 5 dB 교환율 · Dose 물통 실험실</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span>5 dB 교환율 수도꼭지 & 100% 누적 소음 물통 (Dose)</span>
+        <span class="embed-badge">Canvas FluidColumnEngine</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="5 dB 교환율과 누적 소음노출량 물통"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="kpi-grid">
+        <div class="kpi-box" id="kpi-dose-box">
+          <div class="kpi-label">누적 노출량 Dose (%)</div>
+          <div class="kpi-value" id="kpi-dose">162.5%</div>
+        </div>
+        <div class="kpi-box is-accent">
+          <div class="kpi-label">8시간 TWA 환산</div>
+          <div class="kpi-value" id="kpi-twa">93.5 dB(A)</div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>구간 1 소음 L₁ (허용 T₁=<span id="t1-val">4.0</span>h)</span>
+          <span class="control-val" id="l1-val">95 dB · 3.0 h</span>
+        </div>
+        <input type="range" id="sl-l1" min="80" max="115" step="5" value="95">
+        <input type="range" id="sl-c1" min="0" max="8" step="0.5" value="3.0">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>구간 2 소음 L₂ (허용 T₂=<span id="t2-val">2.0</span>h)</span>
+          <span class="control-val" id="l2-val">100 dB · 1.0 h</span>
+        </div>
+        <input type="range" id="sl-l2" min="80" max="115" step="5" value="100">
+        <input type="range" id="sl-c2" min="0" max="8" step="0.5" value="1.0">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>구간 3 소음 L₃ (허용 T₃=<span id="t3-val">8.0</span>h)</span>
+          <span class="control-val" id="l3-val">90 dB · 3.0 h</span>
+        </div>
+        <input type="range" id="sl-l3" min="80" max="115" step="5" value="90">
+        <input type="range" id="sl-c3" min="0" max="8" step="0.5" value="3.0">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>빠른 프리셋</span></div>
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-slide">슬라이드 예제 (162.5%)</button>
+          <button type="button" class="chip-btn" id="pre-100">90 dB 8h (딱 100%)</button>
+          <button type="button" class="chip-btn" id="pre-5db">+5 dB 절반 (95 dB 4h)</button>
+          <button type="button" class="chip-btn" id="pre-300">2022 기출 (300%→98dB)</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        소음이 5 dB 오를 때마다 수도꼭지 유량이 2배가 되어 허용시간이 절반으로 줄어듭니다. 세 구간이 100% 물통을 넘기면 노출기준 초과!
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        segs: [
+          { L: 95, C: 3.0, color: '#2B6A8F', label: '구간 1' },
+          { L: 100, C: 1.0, color: '#C05621', label: '구간 2' },
+          { L: 90, C: 3.0, color: '#7FA6C3', label: '구간 3' }
+        ],
+        litTerm: null
+      };
+
+      const springTotal = new window.IHPhysics.SpringValue(1.625, 70, 10);
+      const droplets = [];
+      for (let i = 0; i < 28; i++) {
+        droplets.push({ x: 0, y: 0, vx: 0, vy: 0, life: Math.random() });
+      }
+
+      function allowTime(L) {
+        return 8 / Math.pow(2, (L - 90) / 5);
+      }
+
+      function compute() {
+        const parts = st.segs.map(function (s) {
+          const T = allowTime(s.L);
+          const frac = s.C / T;
+          return { L: s.L, C: s.C, T: T, frac: frac, color: s.color, label: s.label };
+        });
+        const totalFrac = parts.reduce(function (acc, p) { return acc + p.frac; }, 0);
+        const dosePct = totalFrac * 100;
+        const twa = dosePct > 0 ? 90 + 16.61 * Math.log10(dosePct / 100) : 0;
+        return { parts, totalFrac, dosePct, twa };
+      }
+
+      function updateUI() {
+        const res = compute();
+        springTotal.setTarget(res.totalFrac);
+
+        res.parts.forEach(function (p, i) {
+          const n = i + 1;
+          document.getElementById('t' + n + '-val').textContent = p.T >= 1 ? p.T.toFixed(1) : p.T.toFixed(2);
+          document.getElementById('l' + n + '-val').textContent = p.L + ' dB · ' + p.C.toFixed(1) + ' h';
+        });
+
+        const doseBox = document.getElementById('kpi-dose-box');
+        doseBox.classList.remove('is-ok', 'is-danger');
+        doseBox.classList.add(res.dosePct > 100 ? 'is-danger' : 'is-ok');
+        document.getElementById('kpi-dose').textContent = res.dosePct.toFixed(1) + '%';
+        document.getElementById('kpi-twa').textContent =
+          res.dosePct > 0 ? res.twa.toFixed(1) + ' dB(A)' : '—';
+
+        const note = document.getElementById('insight-note');
+        if (res.dosePct > 100) {
+          note.textContent =
+            '물통이 ' + (res.dosePct - 100).toFixed(1) + '% 넘쳤습니다! (초과 판정) 8시간 TWA = 90 + 16.61 log₁₀(' + (res.dosePct / 100).toFixed(2) + ') = ' + res.twa.toFixed(1) + ' dB(A).';
+        } else {
+          note.textContent =
+            '현재 누적량은 허용 물통의 ' + res.dosePct.toFixed(1) + '%로 기준 이내(≤100%)입니다. 소음을 5 dB만 올려도 수도꼭지가 2배 굵어집니다.';
+        }
+      }
+
+      let lastTime = performance.now();
+      function frame(now) {
+        const dt = (now - lastTime) / 1000;
+        lastTime = now;
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        const res = compute();
+        const animTotal = Math.max(0, springTotal.step(dt));
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        // Left side: 3 Faucet rate bars showing 5 dB doubling
+        const leftX = 24;
+        const faucetW = Math.min(w * 0.34, 170);
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = st.litTerm === 'rate5' ? P.accent : P.navy;
+        ctx.fillText('수도꼭지 세기 (5 dB↑ = 2배)', leftX, 26);
+
+        res.parts.forEach(function (p, i) {
+          const y0 = 48 + i * 74;
+          const mult = Math.pow(2, (p.L - 90) / 5);
+          const barW = Math.min(faucetW, Math.max(12, Math.log2(mult + 1) * 34 + 14));
+
+          ctx.fillStyle = P.tint;
+          ctx.fillRect(leftX, y0, faucetW, 44);
+          ctx.strokeStyle = P.grid;
+          ctx.strokeRect(leftX, y0, faucetW, 44);
+
+          ctx.fillStyle = p.color;
+          ctx.fillRect(leftX, y0, barW, 44);
+
+          ctx.fillStyle = P.ink;
+          ctx.font = 'bold 11px NanumGothic, sans-serif';
+          ctx.fillText(p.label + ': ' + p.L + ' dB → T=' + (p.T >= 1 ? p.T.toFixed(1) : p.T.toFixed(2)) + 'h', leftX, y0 - 5);
+
+          ctx.fillStyle = P.navy;
+          ctx.font = 'bold 11px NanumGothic, sans-serif';
+          ctx.fillText('유량 ×' + (mult >= 1 ? mult.toFixed(1) : mult.toFixed(2)) + '  (' + Math.round(p.frac * 100) + '%)', leftX + 6, y0 + 26);
+        });
+
+        // Right side: The 100% Dose Bucket
+        const bW = Math.min(180, w * 0.36);
+        const bH = Math.min(220, h - 115);
+        const bX = w - bW - 44;
+        const bY = h - bH - 36;
+
+        // Pouring stream from top faucet into bucket
+        const activeSpout = res.parts.reduce(function (best, p) {
+          return p.C > 0 && p.L > best.L ? p : best;
+        }, { L: 80, C: 0, color: P.navyMid });
+
+        if (res.dosePct > 0) {
+          const spoutW = Math.min(22, Math.max(4, 5 * Math.pow(2, (activeSpout.L - 90) / 10)));
+          ctx.fillStyle = 'rgba(43, 106, 143, 0.45)';
+          ctx.fillRect(bX + bW / 2 - spoutW / 2, 26, spoutW, bY + bH - 26);
+          // Faucet nozzle
+          ctx.fillStyle = P.navy;
+          ctx.fillRect(bX + bW / 2 - 18, 12, 36, 16);
+        }
+
+        // Stacked fluid layers clipped to bucket
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(bX, bY, bW, bH);
+        ctx.clip();
+
+        const scale = res.totalFrac > 0 ? animTotal / res.totalFrac : 0;
+        let curY = bY + bH;
+        const wavePhase = now * 0.004;
+
+        res.parts.forEach(function (p, idx) {
+          const layerH = Math.min(bH, p.frac * scale * bH);
+          if (layerH <= 0.5) return;
+          const topY = curY - layerH;
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.moveTo(bX, curY);
+          ctx.lineTo(bX, topY);
+          for (let x = 0; x <= bW; x += 12) {
+            const wy = topY + Math.sin(wavePhase + x * 0.06 + idx) * 2.5;
+            ctx.lineTo(bX + x, wy);
+          }
+          ctx.lineTo(bX + bW, curY);
+          ctx.closePath();
+          ctx.fill();
+
+          if (layerH > 18) {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = 'bold 11px NanumGothic, sans-serif';
+            ctx.fillText(p.label + ' +' + Math.round(p.frac * 100) + '%', bX + 10, (topY + curY) / 2 + 4);
+          }
+          curY = topY;
+        });
+        ctx.restore();
+
+        // Overflow splash droplets when Dose > 100%
+        if (res.dosePct > 100) {
+          droplets.forEach(function (d) {
+            d.life += dt * 1.4;
+            if (d.life > 1) {
+              d.life = 0;
+              const side = Math.random() < 0.5 ? -1 : 1;
+              d.x = side < 0 ? bX : bX + bW;
+              d.y = bY + 2;
+              d.vx = side * (18 + Math.random() * 40);
+              d.vy = -25 - Math.random() * 35;
+            }
+            d.vy += 220 * dt;
+            d.x += d.vx * dt;
+            d.y += d.vy * dt;
+
+            ctx.beginPath();
+            ctx.arc(d.x, d.y, 3.2, 0, Math.PI * 2);
+            ctx.fillStyle = P.danger;
+            ctx.fill();
+          });
+        }
+
+        // Bucket outline & 100% overflow rim line
+        ctx.strokeStyle = st.litTerm === 'bucket' ? P.accent : P.navy;
+        ctx.lineWidth = st.litTerm === 'bucket' ? 4 : 3;
+        ctx.beginPath();
+        ctx.moveTo(bX, bY);
+        ctx.lineTo(bX, bY + bH);
+        ctx.lineTo(bX + bW, bY + bH);
+        ctx.lineTo(bX + bW, bY);
+        ctx.stroke();
+
+        // 100% & 50% ticks
+        ctx.strokeStyle = res.dosePct > 100 ? P.danger : P.accent;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(bX - 10, bY);
+        ctx.lineTo(bX + bW + 10, bY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = res.dosePct > 100 ? P.danger : P.accent;
+        ctx.fillText('100% 한계선 (90 dB 8h)', bX - 8, bY - 8);
+
+        ctx.fillStyle = P.navy;
+        ctx.fillText('총 Dose = ' + res.dosePct.toFixed(1) + '%', bX + 22, bY + bH + 22);
+
+        requestAnimationFrame(frame);
+      }
+
+      [0, 1, 2].forEach(function (i) {
+        const n = i + 1;
+        const slL = document.getElementById('sl-l' + n);
+        const slC = document.getElementById('sl-c' + n);
+        slL.addEventListener('input', function () {
+          st.segs[i].L = parseFloat(slL.value);
+          updateUI();
+        });
+        slC.addEventListener('input', function () {
+          st.segs[i].C = parseFloat(slC.value);
+          updateUI();
+        });
+      });
+
+      function setPreset(arr) {
+        arr.forEach(function (pair, i) {
+          st.segs[i].L = pair[0];
+          st.segs[i].C = pair[1];
+          document.getElementById('sl-l' + (i + 1)).value = String(pair[0]);
+          document.getElementById('sl-c' + (i + 1)).value = String(pair[1]);
+        });
+        updateUI();
+      }
+
+      document.getElementById('pre-slide').addEventListener('click', function () {
+        setPreset([[95, 3.0], [100, 1.0], [90, 3.0]]);
+      });
+      document.getElementById('pre-100').addEventListener('click', function () {
+        setPreset([[90, 8.0], [90, 0], [90, 0]]);
+      });
+      document.getElementById('pre-5db').addEventListener('click', function () {
+        setPreset([[95, 4.0], [90, 0], [90, 0]]);
+      });
+      document.getElementById('pre-300').addEventListener('click', function () {
+        setPreset([[100, 4.0], [95, 4.0], [90, 0]]);
+      });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

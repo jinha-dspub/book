@@ -110,10 +110,16 @@ def main() -> None:
             for k in ("pdf", "epub"):
                 if f.get(k):
                     copy_file(src / f[k], out / f[k])
-        for ex in b.get("extras", []):          # {"src": "../slides", "dst": "slides", "glob": "*.pdf"}
-            for p in sorted((src / ex["src"]).glob(ex.get("glob", "*"))):
-                if p.is_file():
-                    copy_file(p, out / ex["dst"] / p.name)
+        for ex in b.get("extras", []):          # {"src": "../slides", "dst": "slides", "glob": "*.pdf"} or {"site": true}
+            ex_src = (src / ex["src"]).resolve()
+            if ex.get("site"):
+                if not ex_src.is_dir():
+                    sys.exit(f"extras 사이트 폴더가 없다: {ex_src}")
+                copy_site(ex_src, out / ex["dst"])
+            else:
+                for p in sorted(ex_src.glob(ex.get("glob", "*"))):
+                    if p.is_file():
+                        copy_file(p, out / ex["dst"] / p.name)
 
     items = []
     for b in books:

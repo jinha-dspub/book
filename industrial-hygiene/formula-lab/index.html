@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>만지면서 이해하는 산업위생 공식 — 인터랙티브 HTML 북</title>
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/book.css">
+</head>
+<body>
+  <header class="topbar">
+    <button type="button" id="btn-mobile-menu" class="btn btn-top btn-mobile-menu" aria-label="목차 열기">☰ 목차</button>
+    <a href="#w10_dalla_valle" class="topbar-brand">
+      <span class="topbar-title">만지면서 이해하는 산업위생 공식</span>
+      <span class="topbar-sub">Explorable HTML Visual Book · Phase 0 파일럿 (Canvas 물리 엔진 + 기출 연동)</span>
+    </a>
+    <div class="topbar-spacer"></div>
+    <div class="topbar-tools">
+      <input type="search" id="search-input" class="search-box" placeholder="공식·사용처·주차 검색..." aria-label="공식 검색">
+      <button type="button" id="btn-blank-mode" class="btn btn-top" title="주황색 암기 상수를 빈칸으로 가려 자가 테스트">암기 빈칸 모드</button>
+      <button type="button" id="btn-present-mode" class="btn btn-top" title="강의실 16:9 발표 모드 (실험실+수식 집중)">발표 모드 ⛶</button>
+      <button type="button" id="btn-print" class="btn btn-top" title="A4 요약노트 인쇄">A4 인쇄</button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside id="sidebar" class="sidebar" aria-label="공식 목차">
+      <div class="nav-mode-tabs">
+        <button type="button" id="nav-week-btn" class="nav-mode-btn active">주차순 (강의)</button>
+        <button type="button" id="nav-cat-btn" class="nav-mode-btn">유형순 (시험)</button>
+      </div>
+      <div class="progress-box">
+        <div id="progress-text">학습 진도: 0 / 3 카드 완료</div>
+        <div class="progress-bar-track">
+          <div id="progress-fill" class="progress-bar-fill"></div>
+        </div>
+      </div>
+      <nav id="toc-list"></nav>
+    </aside>
+
+    <main id="card-stage" class="content"></main>
+  </div>
+
+  <script src="data/book_data.js"></script>
+  <script src="js/formula-link.js"></script>
+  <script src="js/quiz-runner.js"></script>
+  <script src="js/book-app.js"></script>
+</body>
+</html>
