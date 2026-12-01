@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w09 희석환기식 5단계 유도 실험실</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span>액체 → 질량(×S) → 몰(÷M) → 증기(×24.1) → 공기(÷TLV) → ×K 5단계 파이프라인</span>
+        <span class="embed-badge">Canvas Derivation Lab</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="희석환기식 5단계 유도 파이프라인"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="kpi-grid">
+        <div class="kpi-box is-accent">
+          <div class="kpi-label">필요 전체환기량 Q</div>
+          <div class="kpi-value" id="kpi-q">380.6 m³/min</div>
+        </div>
+        <div class="kpi-box" id="kpi-suit-box">
+          <div class="kpi-label">전체환기 적합성 (TLV)</div>
+          <div class="kpi-value" id="kpi-suit">주의 (50 ppm)</div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>액체 사용량 G (L/hr → 자동 ÷60)</span><span class="control-val" id="val-g">1.00 L/hr</span></div>
+        <input type="range" id="sl-g" min="0.2" max="6.0" step="0.1" value="1.0">
+      </div>
+      <div class="control-group">
+        <div class="control-label"><span>노출기준 TLV (ppm)</span><span class="control-val" id="val-tlv">50 ppm</span></div>
+        <input type="range" id="sl-tlv" min="5" max="500" step="5" value="50">
+      </div>
+      <div class="control-group">
+        <div class="control-label"><span>안전·혼합계수 K (단락·정체 보정)</span><span class="control-val" id="val-k">K = 5</span></div>
+        <input type="range" id="sl-k" min="1" max="10" step="1" value="5">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>물질 프리셋 (S · M · TLV 자동 세팅)</span></div>
+        <div class="preset-row">
+          <button type="button" class="chip-btn active" id="pre-tol">톨루엔 (S 0.87·M 92)</button>
+          <button type="button" class="chip-btn" id="pre-ace">아세톤 (TLV 500·적합)</button>
+          <button type="button" class="chip-btn" id="pre-mek">2020 기출 MEK 5L/h</button>
+          <button type="button" class="chip-btn" id="pre-chl">클로로포름 (TLV 10)</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        비중 S를 곱하는 이유: G가 '부피(L)'이기 때문에 kg 질량으로 바꾸려면 S를 곱해야 합니다! 이미 kg으로 주어지면 S를 곱하지 않습니다.
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        name: '톨루엔',
+        S: 0.87,
+        M: 92.14,
+        G_hr: 1.0,
+        TLV: 50,
+        K: 5,
+        litTerm: null
+      };
+
+      function computeSteps() {
+        const gMin = st.G_hr / 60;                    // L/min
+        const massG = gMin * st.S * 1000;             // g/min
+        const molMin = massG / st.M;                  // mol/min
+        const vaporL = molMin * 24.1;                 // L/min pure vapor at 21C
+        const vaporM3 = vaporL / 1000;                // m3/min pure vapor
+        const airIdeal = (vaporM3 / st.TLV) * 1e6;    // m3/min ideal mixing
+        const qFinal = airIdeal * st.K;               // m3/min with safety K
+        return { gMin, massG, molMin, vaporL, airIdeal, qFinal };
+      }
+
+      function updateUI() {
+        const s = computeSteps();
+        document.getElementById('val-g').textContent = st.G_hr.toFixed(1) + ' L/hr (' + s.gMin.toFixed(4) + ' L/min)';
+        document.getElementById('val-tlv').textContent = st.TLV + ' ppm';
+        document.getElementById('val-k').textContent = 'K = ' + st.K;
+        document.getElementById('kpi-q').textContent = s.qFinal.toFixed(1) + ' m³/min';
+
+        const suitBox = document.getElementById('kpi-suit-box');
+        const suitEl = document.getElementById('kpi-suit');
+        suitBox.classList.remove('is-ok', 'is-danger');
+        if (st.TLV >= 500) {
+          suitBox.classList.add('is-ok');
+          suitEl.textContent = '전체환기 적합 (저독성)';
+        } else if (st.TLV <= 20) {
+          suitBox.classList.add('is-danger');
+          suitEl.textContent = '국소배기 필수 (고독성)';
+        } else {
+          suitEl.textContent = '조건부 (TLV ' + st.TLV + ')';
+        }
+
+        const note = document.getElementById('insight-note');
+        note.textContent =
+          st.name + ' ' + st.G_hr.toFixed(1) + ' L/hr → 분당 질량 ' + s.massG.toFixed(1) + ' g → ' + s.molMin.toFixed(3) + ' mol → 순수 증기 ' + s.vaporL.toFixed(2) + ' L/min → TLV 희석 ' + s.airIdeal.toFixed(1) + ' × K(' + st.K + ') = ' + s.qFinal.toFixed(1) + ' m³/min!';
+      }
+
+      function frame(now) {
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        const s = computeSteps();
+        const flowPhase = (now * 0.0012) % 1;
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        // 5-stage horizontal pipeline cards + connecting animated arrows
+        const stages = [
+          { num: '①', op: '× S', title: '액체 → 질량', val: s.massG.toFixed(1) + ' g/min', sub: 'S=' + st.S, term: 's_grav', color: '#12354F' },
+          { num: '②', op: '÷ M', title: '질량 → 몰수', val: s.molMin.toFixed(3) + ' mol/m', sub: 'M=' + st.M, term: 'm_mol', color: '#24557A' },
+          { num: '③', op: '× 24.1', title: '몰 → 증기부피', val: s.vaporL.toFixed(2) + ' L/min', sub: '21℃ 1atm', term: 'molvol', color: '#3F7A9E' },
+          { num: '④', op: '÷ TLV·10⁶', title: '이론 희석공기', val: s.airIdeal.toFixed(1) + ' m³/m', sub: 'TLV=' + st.TLV, term: 'tlv', color: '#2B6A8F' },
+          { num: '⑤', op: '× K', title: '최종 환기량 Q', val: s.qFinal.toFixed(1) + ' m³/m', sub: 'K=' + st.K, term: 'k_safe', color: '#C05621' }
+        ];
+
+        const margin = 18;
+        const gap = 14;
+        const cardW = (w - margin * 2 - gap * 4) / 5;
+        const topY = 34;
+        const cardH = 124;
+
+        stages.forEach(function (stItem, idx) {
+          const x = margin + idx * (cardW + gap);
+          const lit = st.litTerm === stItem.term;
+
+          // Card background
+          ctx.fillStyle = lit ? '#FFF4EC' : P.surface;
+          ctx.strokeStyle = lit ? P.accent : stItem.color;
+          ctx.lineWidth = lit ? 3 : 1.8;
+          ctx.beginPath();
+          ctx.roundRect(x, topY, cardW, cardH, 8);
+          ctx.fill();
+          ctx.stroke();
+
+          // Header strip
+          ctx.fillStyle = lit ? P.accent : stItem.color;
+          ctx.beginPath();
+          ctx.roundRect(x, topY, cardW, 28, [8, 8, 0, 0]);
+          ctx.fill();
+
+          ctx.font = 'bold 12px NanumGothic, sans-serif';
+          ctx.fillStyle = '#FFFFFF';
+          ctx.textAlign = 'center';
+          ctx.fillText(stItem.num + ' ' + stItem.op, x + cardW / 2, topY + 18);
+
+          ctx.fillStyle = P.navy;
+          ctx.font = 'bold 11px NanumGothic, sans-serif';
+          ctx.fillText(stItem.title, x + cardW / 2, topY + 50);
+
+          ctx.fillStyle = idx === 4 || lit ? P.accent : P.navyMid;
+          ctx.font = 'bold 13px NanumGothic, sans-serif';
+          ctx.fillText(stItem.val, x + cardW / 2, topY + 78);
+
+          ctx.fillStyle = P.muted;
+          ctx.font = '11px NanumGothic, sans-serif';
+          ctx.fillText(stItem.sub, x + cardW / 2, topY + 104);
+          ctx.textAlign = 'left';
+
+          // Animated connector dot to next box
+          if (idx < 4) {
+            const ax0 = x + cardW + 2;
+            const ax1 = x + cardW + gap - 2;
+            const ay = topY + cardH / 2;
+            ctx.strokeStyle = P.navy4;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(ax0, ay);
+            ctx.lineTo(ax1, ay);
+            ctx.stroke();
+
+            const dotX = ax0 + (ax1 - ax0) * ((flowPhase + idx * 0.2) % 1);
+            ctx.fillStyle = P.accent;
+            ctx.beginPath();
+            ctx.arc(dotX, ay, 3.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        });
+
+        // Bottom half: Visual expansion (Tiny liquid beaker -> Huge ventilated room with K eddies)
+        const botY = topY + cardH + 26;
+        const botH = h - botY - 18;
+
+        // Left: Liquid beaker (G)
+        const bx = 36;
+        const bw = 64;
+        const bh = Math.min(92, botH - 22);
+        const by = botY + botH - bh - 12;
+        ctx.fillStyle = 'rgba(43,106,143,0.28)';
+        ctx.fillRect(bx, by + bh * 0.35, bw, bh * 0.65);
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 2.2;
+        ctx.strokeRect(bx, by, bw, bh);
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('액체 ' + st.G_hr.toFixed(1) + ' L/h', bx - 4, by - 6);
+
+        // Arrow expanding to room
+        ctx.strokeStyle = P.accent;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(bx + bw + 12, by + bh / 2);
+        ctx.lineTo(bx + bw + 56, by + bh / 2);
+        ctx.stroke();
+
+        // Right: Ventilated room with short-circuiting & stagnation eddies proportional to K
+        const rx = bx + bw + 66;
+        const rw = w - rx - 22;
+        const rh = Math.max(70, botH - 16);
+        const ry = botY + 8;
+
+        ctx.fillStyle = P.tint;
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 2;
+        ctx.fillRect(rx, ry, rw, rh);
+        ctx.strokeRect(rx, ry, rw, rh);
+
+        // Draw smooth clean flow + K eddies showing why safety factor K is needed
+        const eddyCount = Math.max(1, Math.min(8, Math.round(st.K * 0.8)));
+        for (let e = 0; e < eddyCount; e++) {
+          const ex = rx + 40 + ((e + 0.5) / eddyCount) * (rw - 80);
+          const ey = ry + rh * (e % 2 === 0 ? 0.38 : 0.66);
+          const ang = now * 0.002 * (e % 2 === 0 ? 1 : -1) + e;
+          ctx.strokeStyle = st.litTerm === 'k_safe' ? P.accent : P.navy4;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(ex, ey, 14, ang, ang + Math.PI * 1.45);
+          ctx.stroke();
+        }
+
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('작업장 희석 공기 (K=' + st.K + ' : 단락·정체 구역 보정) → Q = ' + s.qFinal.toFixed(1) + ' m³/min', rx + 12, ry + 20);
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('sl-g').addEventListener('input', function (e) { st.G_hr = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-tlv').addEventListener('input', function (e) { st.TLV = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-k').addEventListener('input', function (e) { st.K = parseInt(e.target.value, 10); updateUI(); });
+
+      function setChem(name, S, M, G_hr, TLV, K, btnId) {
+        st.name = name; st.S = S; st.M = M; st.G_hr = G_hr; st.TLV = TLV; st.K = K;
+        document.getElementById('sl-g').value = String(G_hr);
+        document.getElementById('sl-tlv').value = String(TLV);
+        document.getElementById('sl-k').value = String(K);
+        ['pre-tol', 'pre-ace', 'pre-mek', 'pre-chl'].forEach(function (id) {
+          document.getElementById(id).classList.toggle('active', id === btnId);
+        });
+        updateUI();
+      }
+
+      document.getElementById('pre-tol').addEventListener('click', function () { setChem('톨루엔', 0.87, 92.14, 1.0, 50, 5, 'pre-tol'); });
+      document.getElementById('pre-ace').addEventListener('click', function () { setChem('아세톤', 0.79, 58.08, 1.5, 500, 6, 'pre-ace'); });
+      document.getElementById('pre-mek').addEventListener('click', function () { setChem('MEK (2020 기출)', 0.805, 72.06, 5.0, 200, 2, 'pre-mek'); });
+      document.getElementById('pre-chl').addEventListener('click', function () { setChem('클로로포름 (기출)', 1.49, 119.38, 1.0, 10, 6, 'pre-chl'); });
+
+      window.IHPhysics.listenHighlightTerm(function (term) { st.litTerm = term; });
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

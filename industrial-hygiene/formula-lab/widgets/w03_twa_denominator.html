@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w03 TWA의 분모 8 평탄화 실험실</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span>8시간 축 위 농도×시간 직사각형을 8칸에 고르게 펴기 (분모 8 고정!)</span>
+        <span class="embed-badge">Canvas Leveling Engine</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="8시간 TWA 평탄화 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="kpi-grid">
+        <div class="kpi-box" id="kpi-twa-box">
+          <div class="kpi-label">올바른 TWA (÷ 8 고정)</div>
+          <div class="kpi-value" id="kpi-twa">45.0 ppm</div>
+        </div>
+        <div class="kpi-box is-danger">
+          <div class="kpi-label">오답 함정 (÷ 실측시간)</div>
+          <div class="kpi-value" id="kpi-wrong">120.0 ppm</div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>구간 1 농도 C₁ · 시간 T₁</span>
+          <span class="control-val" id="v1">120 ppm · 3.0 h</span>
+        </div>
+        <input type="range" id="sl-c1" min="0" max="150" step="5" value="120">
+        <input type="range" id="sl-t1" min="0" max="8" step="0.5" value="3.0">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>구간 2 농도 C₂ · 시간 T₂</span>
+          <span class="control-val" id="v2">0 ppm · 5.0 h</span>
+        </div>
+        <input type="range" id="sl-c2" min="0" max="150" step="5" value="0">
+        <input type="range" id="sl-t2" min="0" max="8" step="0.5" value="5.0">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>노출기준 (OEL-TWA)</span>
+          <span class="control-val" id="v-oel">50 ppm (톨루엔)</span>
+        </div>
+        <input type="range" id="sl-oel" min="10" max="120" step="5" value="50">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>평탄화 애니메이션 & 프리셋</span></div>
+        <div class="preset-row">
+          <button type="button" class="chip-btn accent active" id="btn-flatten">8칸에 고르게 펴기 ON</button>
+          <button type="button" class="chip-btn" id="pre-trap">함정: 3h 120ppm</button>
+          <button type="button" class="chip-btn" id="pre-slide">슬라이드: 45·30ppm</button>
+          <button type="button" class="chip-btn" id="pre-exceed">초과 사례</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        3시간만 120 ppm에 노출되고 나머지 5시간은 비노출(0 ppm)이라면, 총 노출 면적(360)을 8칸 전체에 고르게 펴서 45 ppm이 됩니다!
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        c1: 120, t1: 3.0,
+        c2: 0, t2: 5.0,
+        oel: 50,
+        flattened: true,
+        litTerm: null
+      };
+
+      const flatSpring = new window.IHPhysics.SpringValue(1.0, 55, 10);
+
+      function compute() {
+        const t1 = st.t1;
+        const t2 = Math.min(8 - t1, st.t2);
+        const activeT = (st.c1 > 0 ? t1 : 0) + (st.c2 > 0 ? t2 : 0);
+        const area = st.c1 * t1 + st.c2 * t2;
+        const twa = area / 8.0;
+        const wrong = activeT > 0 ? area / activeT : 0;
+        return { t1, t2, activeT, area, twa, wrong };
+      }
+
+      function updateUI() {
+        const m = compute();
+        flatSpring.setTarget(st.flattened ? 1.0 : 0.0);
+
+        document.getElementById('v1').textContent = st.c1 + ' ppm · ' + m.t1.toFixed(1) + ' h';
+        document.getElementById('v2').textContent = st.c2 + ' ppm · ' + m.t2.toFixed(1) + ' h';
+        document.getElementById('v-oel').textContent = st.oel + ' ppm';
+
+        document.getElementById('kpi-twa').textContent = m.twa.toFixed(1) + ' ppm';
+        document.getElementById('kpi-wrong').textContent =
+          m.activeT > 0 ? m.wrong.toFixed(1) + ' ppm (÷' + m.activeT.toFixed(1) + 'h)' : '0.0 ppm';
+
+        const box = document.getElementById('kpi-twa-box');
+        box.classList.remove('is-ok', 'is-danger');
+        box.classList.add(m.twa > st.oel ? 'is-danger' : 'is-ok');
+
+        const fBtn = document.getElementById('btn-flatten');
+        fBtn.classList.toggle('active', st.flattened);
+        fBtn.textContent = st.flattened ? '8칸에 고르게 펴기 ON' : '원래 노출 직사각형 보기';
+
+        const note = document.getElementById('insight-note');
+        if (Math.abs(m.twa - m.wrong) > 0.5) {
+          note.textContent =
+            '노출 면적 합 = ' + m.area.toFixed(0) + ' ppm·h. 실측 노출시간(' + m.activeT.toFixed(1) + 'h)이 아니라 상수 8칸으로 나누어 ' + m.twa.toFixed(1) + ' ppm이 됩니다 (' + (m.twa > st.oel ? 'OEL 초과' : 'OEL 적합') + ').';
+        } else {
+          note.textContent =
+            '8시간 전 구간에 노출되어 실측시간 합과 상수 8이 같습니다. TWA = ' + m.twa.toFixed(1) + ' ppm (' + (m.twa > st.oel ? 'OEL 초과' : 'OEL 적합') + ').';
+        }
+      }
+
+      let lastTime = performance.now();
+      function frame(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        const m = compute();
+        const f = Math.max(0, Math.min(1, flatSpring.step(dt)));
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        const padL = 56;
+        const padR = 26;
+        const padT = 36;
+        const padB = 54;
+        const plotW = w - padL - padR;
+        const plotH = h - padT - padB;
+        const maxC = 160;
+        const slotW = plotW / 8;
+
+        // Horizontal grid
+        ctx.font = '11px NanumGothic, sans-serif';
+        for (let c = 0; c <= maxC; c += 40) {
+          const yy = padT + plotH * (1 - c / maxC);
+          ctx.strokeStyle = P.grid;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(padL, yy);
+          ctx.lineTo(padL + plotW, yy);
+          ctx.stroke();
+          ctx.fillStyle = P.muted;
+          ctx.fillText(c + '', 16, yy + 4);
+        }
+
+        // 8 fixed hourly slots on X axis (highlight denominator 8!)
+        for (let hr = 0; hr < 8; hr++) {
+          const sx = padL + hr * slotW;
+          ctx.strokeStyle = st.litTerm === 'denom8' ? P.accent : P.grid;
+          ctx.lineWidth = st.litTerm === 'denom8' ? 1.8 : 1;
+          ctx.strokeRect(sx, padT, slotW, plotH);
+          ctx.fillStyle = st.litTerm === 'denom8' ? P.accent : P.navy;
+          ctx.font = 'bold 11px NanumGothic, sans-serif';
+          ctx.fillText((hr + 1) + 'h', sx + slotW / 2 - 8, padT + plotH + 20);
+        }
+
+        // Interpolate original rectangles -> flattened 8-slot TWA rectangle (area conserved!)
+        // Draw ghost outline of original exposure blocks
+        const h1 = (st.c1 / maxC) * plotH;
+        const h2 = (st.c2 / maxC) * plotH;
+        const w1 = m.t1 * slotW;
+        const w2 = m.t2 * slotW;
+
+        ctx.save();
+        ctx.strokeStyle = P.navyMid;
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([4, 4]);
+        if (w1 > 0 && h1 > 0) ctx.strokeRect(padL, padT + plotH - h1, w1, h1);
+        if (w2 > 0 && h2 > 0) ctx.strokeRect(padL + w1, padT + plotH - h2, w2, h2);
+        ctx.restore();
+
+        // Draw morphing filled blocks
+        const twaH = (m.twa / maxC) * plotH;
+        if (f < 0.98) {
+          const curH1 = h1 * (1 - f) + twaH * f;
+          const curW1 = w1 * (1 - f) + (plotW * (m.area > 0 ? (st.c1 * m.t1) / m.area : 0.5)) * f;
+          ctx.fillStyle = st.litTerm === 'ct' ? 'rgba(192,86,33,0.75)' : 'rgba(43,106,143,0.78)';
+          ctx.fillRect(padL, padT + plotH - curH1, curW1, curH1);
+
+          const curH2 = h2 * (1 - f) + twaH * f;
+          const curW2 = w2 * (1 - f) + (plotW - curW1) * f;
+          ctx.fillStyle = 'rgba(127,166,195,0.78)';
+          ctx.fillRect(padL + curW1, padT + plotH - curH2, curW2, curH2);
+        } else {
+          ctx.fillStyle = m.twa > st.oel ? 'rgba(180,84,78,0.78)' : 'rgba(43,106,143,0.78)';
+          ctx.fillRect(padL, padT + plotH - twaH, plotW, twaH);
+          ctx.strokeStyle = P.navy;
+          ctx.lineWidth = 2;
+          ctx.strokeRect(padL, padT + plotH - twaH, plotW, twaH);
+        }
+
+        // OEL threshold line
+        const oelY = padT + plotH * (1 - st.oel / maxC);
+        ctx.strokeStyle = P.accent;
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([7, 5]);
+        ctx.beginPath();
+        ctx.moveTo(padL, oelY);
+        ctx.lineTo(padL + plotW, oelY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.accent;
+        ctx.fillText('OEL-TWA 기준선 (' + st.oel + ' ppm)', padL + plotW - 175, oelY - 7);
+
+        // TWA height badge
+        const twaY = padT + plotH - twaH;
+        ctx.fillStyle = P.navy;
+        ctx.fillText('8칸 평균 TWA = ' + m.twa.toFixed(1) + ' ppm', padL + 10, Math.max(padT + 16, twaY - 8));
+
+        // Bottom denominator callout
+        ctx.fillStyle = st.litTerm === 'denom8' ? P.accent : P.muted;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText('분모 = 항상 8칸 (총 노출 면적 ' + m.area.toFixed(0) + ' ÷ 8 = ' + m.twa.toFixed(1) + ' ppm)', padL, h - 12);
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('sl-c1').addEventListener('input', function (e) { st.c1 = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-t1').addEventListener('input', function (e) { st.t1 = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-c2').addEventListener('input', function (e) { st.c2 = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-t2').addEventListener('input', function (e) { st.t2 = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-oel').addEventListener('input', function (e) { st.oel = parseFloat(e.target.value); updateUI(); });
+
+      document.getElementById('btn-flatten').addEventListener('click', function () {
+        st.flattened = !st.flattened;
+        updateUI();
+      });
+
+      function setPreset(c1, t1, c2, t2, oel) {
+        st.c1 = c1; st.t1 = t1; st.c2 = c2; st.t2 = t2; st.oel = oel;
+        document.getElementById('sl-c1').value = String(c1);
+        document.getElementById('sl-t1').value = String(t1);
+        document.getElementById('sl-c2').value = String(c2);
+        document.getElementById('sl-t2').value = String(t2);
+        document.getElementById('sl-oel').value = String(oel);
+        updateUI();
+      }
+
+      document.getElementById('pre-trap').addEventListener('click', function () { setPreset(120, 3, 0, 5, 50); });
+      document.getElementById('pre-slide').addEventListener('click', function () { setPreset(45, 4, 30, 4, 50); });
+      document.getElementById('pre-exceed').addEventListener('click', function () { setPreset(110, 4, 40, 4, 50); });
+
+      window.IHPhysics.listenHighlightTerm(function (term) { st.litTerm = term; });
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

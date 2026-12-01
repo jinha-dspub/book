@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w02 입자 크기와 침착 부위 (100/10/4 μm) · 사이클론</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span id="stage-title">호흡기 기도 입자 침착 시뮬레이션 (관성충돌 · 침강 · 확산)</span>
+        <span class="embed-badge">Canvas ParticleEngine</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="호흡기 입자 침착 및 사이클론 분립 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="kpi-grid">
+        <div class="kpi-box is-accent">
+          <div class="kpi-label">선택 입경 dₐ</div>
+          <div class="kpi-value" id="kpi-diam">4.0 μm</div>
+        </div>
+        <div class="kpi-box" id="kpi-zone-box">
+          <div class="kpi-label">주요 도달 · 침착 부위</div>
+          <div class="kpi-value" id="kpi-zone">폐포 (호흡성)</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">지배 침착 기전</div>
+          <div class="kpi-value" id="kpi-mech">중력침강</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">폐포 도달률 (ACGIH)</div>
+          <div class="kpi-value" id="kpi-resp">50%</div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>입자 공기역학적 직경 dₐ</span>
+          <span class="control-val" id="val-d">4.0 μm</span>
+        </div>
+        <input type="range" id="sl-d" min="0.2" max="100" step="0.2" value="4.0">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>보기 모드</span></div>
+        <div class="toggle-row">
+          <button type="button" class="chip-btn active" id="mode-airway">호흡기 기도 단면</button>
+          <button type="button" class="chip-btn" id="mode-cyclone">사이클론 분립기</button>
+          <button type="button" class="chip-btn accent" id="btn-mix">혼합 입자 동시 투입 OFF</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>50% 절단입경(d₅₀) 프리셋</span></div>
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-100">흡입성 100 μm</button>
+          <button type="button" class="chip-btn" id="pre-25">상기도 25 μm</button>
+          <button type="button" class="chip-btn" id="pre-10">흉곽성 10 μm</button>
+          <button type="button" class="chip-btn" id="pre-4">호흡성 4 μm (규폐증)</button>
+          <button type="button" class="chip-btn" id="pre-03">초미세 0.3 μm (확산)</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        4 μm는 호흡성 분진의 50% 절단입경(d₅₀)입니다. 꺾이는 기도를 빠져나가 폐포까지 도달하며, 사이클론이 정확히 이 지점을 모사해 분립 채취합니다.
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        diam: 4.0,
+        mode: 'airway', // 'airway' | 'cyclone'
+        mix: false,
+        litTerm: null
+      };
+
+      const slD = document.getElementById('sl-d');
+
+      // ACGIH approximate cumulative penetration curves
+      function respFrac(d) {
+        return 1 / (1 + Math.pow(d / 4.0, 2.7));
+      }
+      function thoFrac(d) {
+        return 1 / (1 + Math.pow(d / 10.0, 2.5));
+      }
+
+      function classify(d) {
+        if (d > 25) return { zone: '비강·인두', mech: '관성충돌', color: P.navy, depth: 0.23 };
+        if (d > 10) return { zone: '상기도·기관', mech: '관성충돌', color: P.navyMid, depth: 0.45 };
+        if (d >= 4.0) return { zone: '기관지 (흉곽)', mech: '충돌+침강', color: P.navy3, depth: 0.68 };
+        if (d >= 0.5) return { zone: '폐포 (호흡성)', mech: '중력침강', color: P.accent, depth: 0.94 };
+        return { zone: '폐포 (초미세)', mech: '브라운 확산', color: P.danger, depth: 0.96 };
+      }
+
+      function updateUI() {
+        const info = classify(st.diam);
+        const rPct = Math.round(respFrac(st.diam) * 100);
+        document.getElementById('val-d').textContent = st.diam.toFixed(1) + ' μm';
+        document.getElementById('kpi-diam').textContent = st.mix ? '혼합 (0.3~50)' : st.diam.toFixed(1) + ' μm';
+        document.getElementById('kpi-zone').textContent = st.mix ? '크기별 자동 분급' : info.zone;
+        document.getElementById('kpi-mech').textContent = st.mix ? '충돌·침강·확산' : info.mech;
+        document.getElementById('kpi-resp').textContent = st.mix ? '4 μm 이하 50%+' : rPct + '%';
+
+        const zBox = document.getElementById('kpi-zone-box');
+        zBox.classList.remove('is-danger', 'is-ok');
+        if (!st.mix && st.diam <= 4.5) zBox.classList.add('is-danger');
+        else zBox.classList.add('is-ok');
+
+        document.getElementById('mode-airway').classList.toggle('active', st.mode === 'airway');
+        document.getElementById('mode-cyclone').classList.toggle('active', st.mode === 'cyclone');
+        const mixBtn = document.getElementById('btn-mix');
+        mixBtn.classList.toggle('active', st.mix);
+        mixBtn.textContent = st.mix ? '혼합 입자 동시 투입 ON' : '혼합 입자 동시 투입 OFF';
+
+        document.getElementById('stage-title').textContent =
+          st.mode === 'airway'
+            ? '호흡기 기도 선화 — 꺾이는 길목마다 큰 입자부터 침착'
+            : '10 mm 사이클론 분립기 — 원심력으로 조대입자(>4 μm)를 벽면으로 떨어뜨림';
+
+        const note = document.getElementById('insight-note');
+        if (st.mode === 'cyclone') {
+          note.textContent =
+            '사이클론은 공기를 나선 회전시켜 무거운 조대입자(>4 μm)를 원심력으로 하단 그릿 포트에 떨어뜨리고, 4 μm 미만 호흡성 분진만 상단 여과지로 올려 보냅니다.';
+        } else if (st.mix) {
+          note.textContent =
+            '혼합 분진이 들어오면 큰 입자(남색, 30 μm)는 코·인두 꺾임에서 바로 부딪혀 걸리고, 주황색 4 μm 이하 입자만 깊은 폐포까지 도달합니다.';
+        } else if (st.diam < 0.5) {
+          note.textContent =
+            '0.5 μm 미만 초미세입자는 관성과 중력이 거의 없지만, 공기 분자와 부딪히는 불규칙 브라운 확산(Diffusion)으로 폐포 벽에 침착됩니다.';
+        } else if (st.diam <= 4.5) {
+          note.textContent =
+            st.diam.toFixed(1) + ' μm 입자는 호흡성 분진(d₅₀ = 4 μm) 범위로 폐포까지 깊숙이 침투해 규폐증·진폐증의 직접 원인이 됩니다.';
+        } else if (st.diam <= 15) {
+          note.textContent =
+            st.diam.toFixed(1) + ' μm는 흉곽성(d₅₀ = 10 μm) 범위로 기관·주기관지 분기점에서 걸려 점액섬모운동으로 배출됩니다.';
+        } else {
+          note.textContent =
+            st.diam.toFixed(1) + ' μm 조대입자는 관성(∝ d²)이 커서 기류가 꺾이는 코·인두에서 직진해 벽에 부딪혀(관성충돌) 걸러집니다.';
+        }
+      }
+
+      // Particle pool for both airway & cyclone
+      const particles = [];
+      const mixSizes = [45, 22, 10, 4.0, 2.0, 0.3];
+
+      function spawnParticle(idx) {
+        const d = st.mix ? mixSizes[idx % mixSizes.length] : st.diam;
+        const info = classify(d);
+        const stopU = Math.min(0.97, Math.max(0.14, info.depth + (Math.random() - 0.5) * 0.14));
+        return {
+          d: d,
+          color: info.color,
+          r: Math.max(2.6, Math.min(9.5, 2.2 + Math.log10(d + 1) * 3.8)),
+          u: Math.random() * 0.25,
+          stopU: stopU,
+          stuck: false,
+          stuckTimer: 0,
+          lateral: (Math.random() - 0.5) * 1.0,
+          wiggle: Math.random() * Math.PI * 2,
+          cycloneEscape: Math.random() < respFrac(d)
+        };
+      }
+
+      for (let i = 0; i < 64; i++) {
+        const p = spawnParticle(i);
+        p.u = Math.random() * p.stopU;
+        particles.push(p);
+      }
+
+      // Airway centerline path from nasal entry (left) -> bend -> trachea -> bronchi -> alveoli (right)
+      function airwayPoint(u, w, h, lat) {
+        const x0 = 42;
+        const xEnd = w - 62;
+        const x = x0 + (xEnd - x0) * u;
+        let y;
+        let halfW;
+        if (u < 0.28) {
+          // Nasal bend downward
+          const t = u / 0.28;
+          y = h * 0.28 + Math.sin(t * Math.PI * 0.5) * (h * 0.18);
+          halfW = 24;
+        } else if (u < 0.56) {
+          // Trachea & primary bronchus curve
+          const t = (u - 0.28) / 0.28;
+          y = h * 0.46 + Math.sin(t * Math.PI) * (h * 0.08);
+          halfW = 20 - t * 4;
+        } else if (u < 0.80) {
+          // Branching bronchioles (split upper/lower)
+          const t = (u - 0.56) / 0.24;
+          const branchDir = lat >= 0 ? 1 : -1;
+          y = h * 0.46 + branchDir * t * (h * 0.20);
+          halfW = 14 - t * 4;
+        } else {
+          // Alveolar sacs
+          const t = (u - 0.80) / 0.20;
+          const branchDir = lat >= 0 ? 1 : -1;
+          y = h * 0.46 + branchDir * (h * 0.20) + Math.sin(t * 4) * 8;
+          halfW = 22;
+        }
+        return { x: x, y: y + lat * halfW * 0.65 };
+      }
+
+      function drawAirway(ctx, w, h, dt) {
+        // 4 anatomical region bands
+        const zones = [
+          { x0: 26, x1: w * 0.29, label: '비강·인두 (>25 μm)', sub: '흡입성 100 μm', term: 'inh', bg: 'rgba(18,53,79,0.04)' },
+          { x0: w * 0.29, x1: w * 0.56, label: '기관·주기관지 (10~25)', sub: '흉곽성 10 μm', term: 'tho', bg: 'rgba(43,106,143,0.05)' },
+          { x0: w * 0.56, x1: w * 0.78, label: '세기관지 (4~10 μm)', sub: '침강 구간', term: 'tho', bg: 'rgba(127,166,195,0.06)' },
+          { x0: w * 0.78, x1: w - 18, label: '폐포 (<4 μm)', sub: '호흡성 4 μm', term: 'resp', bg: 'rgba(192,86,33,0.07)' }
+        ];
+
+        zones.forEach(function (z) {
+          const lit = st.litTerm === z.term;
+          ctx.fillStyle = lit ? 'rgba(192,86,33,0.14)' : z.bg;
+          ctx.fillRect(z.x0, 28, z.x1 - z.x0, h - 98);
+          ctx.strokeStyle = lit ? P.accent : P.grid;
+          ctx.lineWidth = lit ? 2 : 1;
+          ctx.strokeRect(z.x0, 28, z.x1 - z.x0, h - 98);
+
+          ctx.font = 'bold 11px NanumGothic, sans-serif';
+          ctx.fillStyle = lit ? P.accent : P.navy;
+          ctx.fillText(z.label, z.x0 + 6, 46);
+          ctx.font = '11px NanumGothic, sans-serif';
+          ctx.fillStyle = P.muted;
+          ctx.fillText(z.sub, z.x0 + 6, 62);
+        });
+
+        // Draw stylized airway tube walls
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 2.4;
+        ctx.lineCap = 'round';
+        // Upper & lower main airway + two branches
+        [1, -1].forEach(function (side) {
+          ctx.beginPath();
+          for (let i = 0; i <= 40; i++) {
+            const u = i / 40;
+            const pt = airwayPoint(u, w, h, side * 1.15);
+            if (i === 0) ctx.moveTo(pt.x, pt.y);
+            else ctx.lineTo(pt.x, pt.y);
+          }
+          ctx.stroke();
+        });
+
+        // Alveolar sac clusters on right
+        [h * 0.27, h * 0.65].forEach(function (ay) {
+          for (let k = 0; k < 5; k++) {
+            const ang = (k / 5) * Math.PI * 2;
+            ctx.beginPath();
+            ctx.arc(w - 58 + Math.cos(ang) * 16, ay + Math.sin(ang) * 16, 14, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(192,86,33,0.10)';
+            ctx.fill();
+            ctx.strokeStyle = P.accent;
+            ctx.lineWidth = 1.4;
+            ctx.stroke();
+          }
+        });
+
+        // Update and draw particles
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+          if (!p.stuck) {
+            p.u += dt * 0.32;
+            if (p.u >= p.stopU) {
+              p.stuck = true;
+              p.stuckTimer = 0;
+            }
+          } else {
+            p.stuckTimer += dt;
+            if (p.stuckTimer > 1.3) {
+              particles[i] = spawnParticle(i);
+              continue;
+            }
+          }
+
+          const pt = airwayPoint(p.u, w, h, p.lateral);
+          // Brownian jitter for < 0.5 um
+          const jitter = p.d < 0.5 ? 6.5 : 0.8;
+          const px = pt.x + Math.cos(p.wiggle + p.u * 25) * jitter;
+          const py = pt.y + Math.sin(p.wiggle + p.u * 29) * jitter;
+
+          ctx.beginPath();
+          ctx.arc(px, py, p.r, 0, Math.PI * 2);
+          ctx.fillStyle = p.color;
+          ctx.globalAlpha = p.stuck ? Math.max(0.2, 1 - p.stuckTimer * 0.65) : 0.92;
+          ctx.fill();
+          ctx.globalAlpha = 1;
+
+          if (p.stuck) {
+            ctx.strokeStyle = P.accent;
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.arc(px, py, p.r + 3, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        }
+
+        // Bottom ACGIH 50% cutoff bar
+        const barY = h - 42;
+        ctx.fillStyle = P.tint;
+        ctx.fillRect(26, barY - 14, w - 44, 34);
+        ctx.strokeStyle = P.grid;
+        ctx.strokeRect(26, barY - 14, w - 44, 34);
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('ACGIH 50% 절단입경(d₅₀):   흡입성 100 μm   ▶   흉곽성 10 μm   ▶   호흡성 4 μm (폐포 침착)', 38, barY + 7);
+      }
+
+      function drawCyclone(ctx, w, h, dt) {
+        const cx = w * 0.50;
+        const topY = 58;
+        const bodyH = 110;
+        const coneH = 125;
+        const bodyR = 62;
+
+        // Cyclone body silhouette
+        ctx.fillStyle = P.tint;
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(cx - bodyR, topY);
+        ctx.lineTo(cx + bodyR, topY);
+        ctx.lineTo(cx + bodyR, topY + bodyH);
+        ctx.lineTo(cx + 16, topY + bodyH + coneH);
+        ctx.lineTo(cx - 16, topY + bodyH + coneH);
+        ctx.lineTo(cx - bodyR, topY + bodyH);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Top filter cassette (respirable exit)
+        ctx.fillStyle = P.accent;
+        ctx.fillRect(cx - 24, 16, 48, 22);
+        ctx.strokeStyle = P.navy;
+        ctx.strokeRect(cx - 18, 38, 36, 42);
+
+        // Tangential inlet
+        ctx.fillStyle = P.surface;
+        ctx.fillRect(cx - bodyR - 64, topY + 12, 64, 24);
+        ctx.strokeRect(cx - bodyR - 64, topY + 12, 64, 24);
+
+        // Grit pot (bottom)
+        ctx.fillStyle = P.navy;
+        ctx.fillRect(cx - 22, topY + bodyH + coneH, 44, 28);
+
+        // Labels
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('혼합 분진 유입 →', cx - bodyR - 145, topY + 28);
+        ctx.fillStyle = P.accent;
+        ctx.fillText('▲ 여과지 (≤4 μm 호흡성 포집)', cx + 34, 32);
+        ctx.fillStyle = P.navy;
+        ctx.fillText('▼ 그릿 포트 (>4 μm 조대입자 제거)', cx + 32, topY + bodyH + coneH + 18);
+
+        // Animate swirling cyclone particles
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+          p.u += dt * 0.45;
+          if (p.u > 1.0) {
+            particles[i] = spawnParticle(i);
+            continue;
+          }
+          let px, py;
+          if (p.u < 0.2) {
+            const t = p.u / 0.2;
+            px = (cx - bodyR - 60) + t * 65;
+            py = topY + 24;
+          } else if (p.cycloneEscape) {
+            // Fine particle swirls briefly then rises up central vortex to filter!
+            const t = (p.u - 0.2) / 0.8;
+            const swirlR = (1 - t) * 32;
+            px = cx + Math.cos(t * 14 + p.wiggle) * swirlR;
+            py = topY + 75 - t * 50;
+          } else {
+            // Coarse particle centrifuged to outer wall and drops to grit pot!
+            const t = (p.u - 0.2) / 0.8;
+            const r = (1 - t * 0.72) * (bodyR - 8);
+            px = cx + Math.cos(t * 18 + p.wiggle) * r;
+            py = topY + 28 + t * (bodyH + coneH - 22);
+          }
+
+          ctx.beginPath();
+          ctx.arc(px, py, p.r, 0, Math.PI * 2);
+          ctx.fillStyle = p.cycloneEscape ? P.accent : P.navy;
+          ctx.fill();
+        }
+      }
+
+      let lastTime = performance.now();
+      function frame(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        if (st.mode === 'airway') drawAirway(ctx, w, h, dt);
+        else drawCyclone(ctx, w, h, dt);
+
+        requestAnimationFrame(frame);
+      }
+
+      function resetParticles() {
+        for (let i = 0; i < particles.length; i++) {
+          particles[i] = spawnParticle(i);
+          particles[i].u = Math.random() * particles[i].stopU;
+        }
+      }
+
+      slD.addEventListener('input', function () {
+        st.diam = parseFloat(slD.value);
+        st.mix = false;
+        resetParticles();
+        updateUI();
+      });
+
+      document.getElementById('mode-airway').addEventListener('click', function () {
+        st.mode = 'airway';
+        resetParticles();
+        updateUI();
+      });
+      document.getElementById('mode-cyclone').addEventListener('click', function () {
+        st.mode = 'cyclone';
+        resetParticles();
+        updateUI();
+      });
+      document.getElementById('btn-mix').addEventListener('click', function () {
+        st.mix = !st.mix;
+        resetParticles();
+        updateUI();
+      });
+
+      function setDiam(d) {
+        st.diam = d;
+        st.mix = false;
+        slD.value = String(d);
+        resetParticles();
+        updateUI();
+      }
+
+      document.getElementById('pre-100').addEventListener('click', function () { setDiam(100); });
+      document.getElementById('pre-25').addEventListener('click', function () { setDiam(25); });
+      document.getElementById('pre-10').addEventListener('click', function () { setDiam(10); });
+      document.getElementById('pre-4').addEventListener('click', function () { setDiam(4.0); });
+      document.getElementById('pre-03').addEventListener('click', function () { setDiam(0.3); });
+
+      window.IHPhysics.listenHighlightTerm(function (term) { st.litTerm = term; });
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

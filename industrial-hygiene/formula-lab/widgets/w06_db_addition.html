@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w06 dB 에너지 합성 · 구면/반구면/선음원 거리감쇠</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span id="stage-title">dB 에너지 합성 — 로그를 에너지 막대로 풀어 더한 뒤 다시 로그!</span>
+        <span class="embed-badge">Canvas WaveField + Energy</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="dB 에너지 합성과 거리감쇠 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="toggle-row">
+        <button type="button" class="chip-btn active" id="tab-sum">① dB 에너지 합성</button>
+        <button type="button" class="chip-btn" id="tab-dist">② 구면 vs 원통면 거리감쇠</button>
+      </div>
+
+      <div id="panel-sum" style="display:flex;flex-direction:column;gap:10px;">
+        <div class="kpi-grid">
+          <div class="kpi-box is-accent">
+            <div class="kpi-label">합성소음도 L합</div>
+            <div class="kpi-value" id="kpi-sum">94.8 dB</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">큰 음원 대비 증가분</div>
+            <div class="kpi-value" id="kpi-inc">+1.8 dB</div>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="control-label"><span>기계 1 소음 L₁</span><span class="control-val" id="val-l1">90 dB</span></div>
+          <input type="range" id="sl-l1" min="60" max="110" step="1" value="90">
+        </div>
+        <div class="control-group">
+          <div class="control-label"><span>기계 2 소음 L₂</span><span class="control-val" id="val-l2">93 dB</span></div>
+          <input type="range" id="sl-l2" min="60" max="110" step="1" value="93">
+        </div>
+
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-9093">90 + 93 (94.8 dB)</button>
+          <button type="button" class="chip-btn" id="pre-same">90 + 90 (+3.0 dB)</button>
+          <button type="button" class="chip-btn" id="pre-10diff">70 + 80 (80.4 dB)</button>
+        </div>
+      </div>
+
+      <div id="panel-dist" style="display:none;flex-direction:column;gap:10px;">
+        <div class="kpi-grid">
+          <div class="kpi-box is-accent">
+            <div class="kpi-label">점음원 (구면 −6 dB/2배)</div>
+            <div class="kpi-value" id="kpi-pt">88.0 dB</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">선음원 (원통 −3 dB/2배)</div>
+            <div class="kpi-value" id="kpi-ln">94.0 dB</div>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="control-label"><span>기준 2m 소음 L₁ = 100 dB → 측정 거리 r₂</span><span class="control-val" id="val-r2">8.0 m (4배)</span></div>
+          <input type="range" id="sl-r2" min="2" max="16" step="1" value="8">
+        </div>
+
+        <div class="toggle-row">
+          <button type="button" class="chip-btn" id="btn-hemi">반구면(바닥 위 2πr²) OFF</button>
+        </div>
+
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-r4">거리 2배 (4 m)</button>
+          <button type="button" class="chip-btn" id="pre-r8">거리 4배 (8 m)</button>
+          <button type="button" class="chip-btn" id="pre-r16">거리 8배 (16 m)</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        90 dB(에너지 1.0×10⁹)과 93 dB(에너지 2.0×10⁹)을 더하면 에너지가 3.0×10⁹이 되어 10 log₁₀(3.0×10⁹) = 94.8 dB이 됩니다!
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        tab: 'sum', // 'sum' | 'dist'
+        l1: 90,
+        l2: 93,
+        r1: 2,
+        r2: 8,
+        hemi: false,
+        litTerm: null
+      };
+
+      function updateUI() {
+        document.getElementById('tab-sum').classList.toggle('active', st.tab === 'sum');
+        document.getElementById('tab-dist').classList.toggle('active', st.tab === 'dist');
+        document.getElementById('panel-sum').style.display = st.tab === 'sum' ? 'flex' : 'none';
+        document.getElementById('panel-dist').style.display = st.tab === 'dist' ? 'flex' : 'none';
+
+        const note = document.getElementById('insight-note');
+        if (st.tab === 'sum') {
+          const e1 = Math.pow(10, st.l1 / 10);
+          const e2 = Math.pow(10, st.l2 / 10);
+          const lsum = 10 * Math.log10(e1 + e2);
+          const big = Math.max(st.l1, st.l2);
+          const inc = lsum - big;
+
+          document.getElementById('val-l1').textContent = st.l1 + ' dB';
+          document.getElementById('val-l2').textContent = st.l2 + ' dB';
+          document.getElementById('kpi-sum').textContent = lsum.toFixed(1) + ' dB';
+          document.getElementById('kpi-inc').textContent = '+' + inc.toFixed(1) + ' dB';
+          document.getElementById('stage-title').textContent = 'dB 에너지 합성 — 10^(L/10) 에너지 막대로 더하고 다시 10 log';
+
+          const diff = Math.abs(st.l1 - st.l2);
+          if (diff === 0) {
+            note.textContent = '같은 소음 2대를 합치면 에너지가 정확히 2배 → 10 log₁₀(2) = +3.0 dB 증가합니다!';
+          } else if (diff >= 10) {
+            note.textContent = '두 소음 차이가 ' + diff + ' dB(에너지 10배 이상 차이)이면 작은 소음의 기여는 +0.4 dB 이하로 거의 무시됩니다.';
+          } else {
+            note.textContent = st.l1 + ' dB + ' + st.l2 + ' dB → 에너지 합산 후 로그 복귀 = ' + lsum.toFixed(1) + ' dB (큰 쪽 ' + big + ' dB에 +' + inc.toFixed(1) + ' dB 가산).';
+          }
+        } else {
+          const ratio = st.r2 / st.r1;
+          const hemiBoost = st.hemi ? 3.0 : 0.0;
+          const lPt = 100 - 20 * Math.log10(ratio) + hemiBoost;
+          const lLn = 100 - 10 * Math.log10(ratio);
+
+          document.getElementById('val-r2').textContent = st.r2 + ' m (' + ratio.toFixed(1) + '배)';
+          document.getElementById('kpi-pt').textContent = lPt.toFixed(1) + ' dB';
+          document.getElementById('kpi-ln').textContent = lLn.toFixed(1) + ' dB';
+          const hBtn = document.getElementById('btn-hemi');
+          hBtn.classList.toggle('active', st.hemi);
+          hBtn.textContent = st.hemi ? '반구면(바닥 위 2πr²) ON (+3 dB)' : '반구면(바닥 위 2πr²) OFF';
+          document.getElementById('stage-title').textContent = '거리감쇠 비교 — 점음원 구면(4πr²) vs 선음원 원통면(2πrL)';
+          note.textContent = st.hemi
+            ? '바닥 위 반자유공간(반구면파)은 에너지가 반구(2πr²)로만 퍼져 자유공간(4πr²)보다 세기가 2배(+3 dB) 높습니다.'
+            : '거리가 ' + ratio.toFixed(1) + '배 멀어지면 구면 면적은 ' + (ratio * ratio).toFixed(1) + '배(−' + (20 * Math.log10(ratio)).toFixed(1) + ' dB), 원통면은 ' + ratio.toFixed(1) + '배(−' + (10 * Math.log10(ratio)).toFixed(1) + ' dB)로 퍼집니다.';
+        }
+      }
+
+      function drawSumScene(ctx, w, h) {
+        const ref = Math.max(st.l1, st.l2);
+        const rel1 = Math.pow(10, (st.l1 - ref) / 10);
+        const rel2 = Math.pow(10, (st.l2 - ref) / 10);
+        const relSum = rel1 + rel2;
+        const lsum = 10 * Math.log10(Math.pow(10, st.l1 / 10) + Math.pow(10, st.l2 / 10));
+
+        const maxBarH = h - 135;
+        const baseY = h - 55;
+        const colW = Math.min(90, w * 0.16);
+        const xs = [w * 0.18, w * 0.45, w * 0.78];
+
+        // Scale bars so relSum fits nicely
+        const scale = maxBarH / Math.max(2.05, relSum);
+
+        // Bar 1
+        const h1 = rel1 * scale;
+        ctx.fillStyle = P.navyMid;
+        ctx.fillRect(xs[0] - colW / 2, baseY - h1, colW, h1);
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.textAlign = 'center';
+        ctx.fillText('기계 1: ' + st.l1 + ' dB', xs[0], baseY + 20);
+        ctx.fillStyle = P.navyMid;
+        ctx.fillText('상대 에너지 ' + rel1.toFixed(2), xs[0], baseY - h1 - 8);
+
+        // Plus sign
+        ctx.font = 'bold 26px NanumGothic, sans-serif';
+        ctx.fillStyle = P.muted;
+        ctx.fillText('+', (xs[0] + xs[1]) / 2, baseY - maxBarH * 0.35);
+
+        // Bar 2
+        const h2 = rel2 * scale;
+        ctx.fillStyle = P.navy3;
+        ctx.fillRect(xs[1] - colW / 2, baseY - h2, colW, h2);
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('기계 2: ' + st.l2 + ' dB', xs[1], baseY + 20);
+        ctx.fillStyle = P.navy3;
+        ctx.fillText('상대 에너지 ' + rel2.toFixed(2), xs[1], baseY - h2 - 8);
+
+        // Equals sign
+        ctx.font = 'bold 26px NanumGothic, sans-serif';
+        ctx.fillStyle = P.accent;
+        ctx.fillText('=', (xs[1] + xs[2]) / 2, baseY - maxBarH * 0.35);
+
+        // Stacked sum bar (Bar 1 + Bar 2)
+        ctx.fillStyle = P.navyMid;
+        ctx.fillRect(xs[2] - colW / 2, baseY - h1, colW, h1);
+        ctx.fillStyle = P.accent;
+        ctx.fillRect(xs[2] - colW / 2, baseY - h1 - h2, colW, h2);
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(xs[2] - colW / 2, baseY - h1 - h2, colW, h1 + h2);
+
+        ctx.font = 'bold 14px NanumGothic, sans-serif';
+        ctx.fillStyle = P.accent;
+        ctx.fillText('합성 ' + lsum.toFixed(1) + ' dB', xs[2], baseY - h1 - h2 - 10);
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('총 에너지 ' + relSum.toFixed(2) + '배', xs[2], baseY + 20);
+        ctx.textAlign = 'left';
+
+        ctx.fillStyle = P.muted;
+        ctx.font = '12px NanumGothic, sans-serif';
+        ctx.fillText('dB은 로그 눈금 → 에너지(10^(L/10)) 막대로 쌓아 더한 뒤 10 log₁₀으로 되돌립니다.', 20, 26);
+      }
+
+      function drawDistScene(ctx, w, h, now) {
+        const halfW = w / 2;
+        const ratio = st.r2 / st.r1;
+        const pulse = (now * 0.0005) % 1;
+
+        // Divider
+        ctx.strokeStyle = P.grid;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(halfW, 18);
+        ctx.lineTo(halfW, h - 18);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // LEFT: Point source (Spherical 4πr² or Hemispherical 2πr²)
+        const px = halfW * 0.5;
+        const py = st.hemi ? h * 0.72 : h * 0.54;
+        const maxR = Math.min(halfW * 0.42, h * 0.36);
+
+        if (st.hemi) {
+          ctx.fillStyle = '#E6EDF2';
+          ctx.fillRect(14, py, halfW - 28, h - py - 14);
+          ctx.strokeStyle = P.navy;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(14, py);
+          ctx.lineTo(halfW - 14, py);
+          ctx.stroke();
+        }
+
+        for (let k = 0; k < 4; k++) {
+          const frac = (pulse + k * 0.25) % 1;
+          const r = 14 + frac * maxR;
+          ctx.strokeStyle = 'rgba(192, 86, 33, ' + (0.65 * (1 - frac)).toFixed(2) + ')';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          if (st.hemi) ctx.arc(px, py, r, Math.PI, 0);
+          else ctx.arc(px, py, r, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // Measurement ring at r2
+        const r2Px = 18 + ((st.r2 - 2) / 14) * (maxR - 18);
+        ctx.strokeStyle = P.accent;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        if (st.hemi) ctx.arc(px, py, r2Px, Math.PI, 0);
+        else ctx.arc(px, py, r2Px, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = P.navy;
+        ctx.beginPath();
+        ctx.arc(px, py, 7, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText(st.hemi ? '점음원 — 반구면 (2πr²)' : '점음원 — 구면 (4πr²)', 20, 28);
+        ctx.fillStyle = P.accent;
+        ctx.fillText('면적 ' + (ratio * ratio).toFixed(1) + '배 → −' + (20 * Math.log10(ratio)).toFixed(1) + ' dB', 20, 48);
+
+        // RIGHT: Line source (Cylindrical 2πrL)
+        const lx = halfW + halfW * 0.5;
+        const lTop = 76;
+        const lBot = h - 42;
+        const maxRx = halfW * 0.40;
+
+        for (let k = 0; k < 4; k++) {
+          const frac = (pulse + k * 0.25) % 1;
+          const rx = 12 + frac * maxRx;
+          ctx.strokeStyle = 'rgba(43, 106, 143, ' + (0.65 * (1 - frac)).toFixed(2) + ')';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(lx - rx, lTop, rx * 2, lBot - lTop);
+        }
+
+        const r2Lx = 18 + ((st.r2 - 2) / 14) * (maxRx - 18);
+        ctx.strokeStyle = P.navyMid;
+        ctx.lineWidth = 2.6;
+        ctx.strokeRect(lx - r2Lx, lTop, r2Lx * 2, lBot - lTop);
+
+        // Line source bar
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(lx, lTop);
+        ctx.lineTo(lx, lBot);
+        ctx.stroke();
+
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('선음원 — 원통면 (2πrL)', halfW + 18, 28);
+        ctx.fillStyle = P.navyMid;
+        ctx.fillText('면적 ' + ratio.toFixed(1) + '배 → −' + (10 * Math.log10(ratio)).toFixed(1) + ' dB', halfW + 18, 48);
+      }
+
+      function frame(now) {
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        if (st.tab === 'sum') drawSumScene(ctx, w, h);
+        else drawDistScene(ctx, w, h, now);
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('tab-sum').addEventListener('click', function () { st.tab = 'sum'; updateUI(); });
+      document.getElementById('tab-dist').addEventListener('click', function () { st.tab = 'dist'; updateUI(); });
+      document.getElementById('sl-l1').addEventListener('input', function (e) { st.l1 = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-l2').addEventListener('input', function (e) { st.l2 = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-r2').addEventListener('input', function (e) { st.r2 = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('btn-hemi').addEventListener('click', function () { st.hemi = !st.hemi; updateUI(); });
+
+      function setSum(a, b) {
+        st.l1 = a; st.l2 = b;
+        document.getElementById('sl-l1').value = String(a);
+        document.getElementById('sl-l2').value = String(b);
+        updateUI();
+      }
+      document.getElementById('pre-9093').addEventListener('click', function () { setSum(90, 93); });
+      document.getElementById('pre-same').addEventListener('click', function () { setSum(90, 90); });
+      document.getElementById('pre-10diff').addEventListener('click', function () { setSum(70, 80); });
+
+      function setR2(r) { st.r2 = r; document.getElementById('sl-r2').value = String(r); updateUI(); }
+      document.getElementById('pre-r4').addEventListener('click', function () { setR2(4); });
+      document.getElementById('pre-r8').addEventListener('click', function () { setR2(8); });
+      document.getElementById('pre-r16').addEventListener('click', function () { setR2(16); });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+        if (term === 'point' || term === 'line' || term === 'hemi') {
+          st.tab = 'dist';
+          if (term === 'hemi') st.hemi = true;
+          updateUI();
+        } else if (term === 'sum') {
+          st.tab = 'sum';
+          updateUI();
+        }
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>
