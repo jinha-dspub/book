@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w06 음압(20 log) vs 파워(10 log) · 파장 · 옥타브밴드 · sone</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span id="stage-title">음압 2배 → 에너지 정사각형 4배(+6 dB) vs 파워 2배(+3 dB)</span>
+        <span class="embed-badge">Canvas Wave &amp; Energy Lab</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="음압레벨과 파워레벨, 음속·파장 및 옥타브밴드 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="toggle-row">
+        <button type="button" class="chip-btn active" id="tab-db">① 음압(20 log) vs 파워(10 log)</button>
+        <button type="button" class="chip-btn" id="tab-wave">② 음속·파장 &amp; 옥타브밴드</button>
+      </div>
+
+      <div id="panel-db" style="display:flex;flex-direction:column;gap:10px;">
+        <div class="kpi-grid">
+          <div class="kpi-box is-accent">
+            <div class="kpi-label">음압 k배 → ΔSPL (20 log)</div>
+            <div class="kpi-value" id="kpi-spl">+6.0 dB</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">파워 k배 → ΔPWL (10 log)</div>
+            <div class="kpi-value" id="kpi-pwl">+3.0 dB</div>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="control-label"><span>증가 배수 k (P 또는 W 배수)</span><span class="control-val" id="val-mult">2.0배</span></div>
+          <input type="range" id="sl-mult" min="1" max="10" step="0.5" value="2">
+        </div>
+
+        <div class="control-group">
+          <div class="control-label"><span>청감 크기 phon → sone = 2^((phon−40)/10)</span><span class="control-val" id="val-sone">60 phon = 4.0 sone</span></div>
+          <input type="range" id="sl-phon" min="40" max="90" step="10" value="60">
+        </div>
+
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-k2">2배 (+6 vs +3 dB)</button>
+          <button type="button" class="chip-btn" id="pre-k4">4배 (+12 vs +6 dB)</button>
+          <button type="button" class="chip-btn" id="pre-k10">10배 (+20 vs +10 dB)</button>
+        </div>
+      </div>
+
+      <div id="panel-wave" style="display:none;flex-direction:column;gap:10px;">
+        <div class="kpi-grid">
+          <div class="kpi-box is-accent">
+            <div class="kpi-label">파장 λ = c / f</div>
+            <div class="kpi-value" id="kpi-lam">0.347 m</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">공기 중 음속 c</div>
+            <div class="kpi-value" id="kpi-spd">346.5 m/s</div>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="control-label"><span>공기 기온 t (℃)</span><span class="control-val" id="val-temp">25 ℃</span></div>
+          <input type="range" id="sl-temp" min="-10" max="40" step="1" value="25">
+        </div>
+
+        <div class="control-group">
+          <div class="control-label"><span>중심주파수 f_c (1/1 옥타브)</span><span class="control-val" id="val-freq">1,000 Hz</span></div>
+          <input type="range" id="sl-freq" min="125" max="4000" step="25" value="1000">
+        </div>
+
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-250">250 Hz</button>
+          <button type="button" class="chip-btn" id="pre-500">500 Hz</button>
+          <button type="button" class="chip-btn" id="pre-1000">1,000 Hz (25℃ 기출)</button>
+          <button type="button" class="chip-btn" id="pre-2000">2,000 Hz</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        음의 세기 I = P²/(ρc)이므로 음압 P가 2배가 되면 에너지(정사각형 넓이)는 2² = 4배가 되어 +6.0 dB 오릅니다!
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        tab: 'db', // 'db' | 'wave'
+        mult: 2.0,
+        phon: 60,
+        temp: 25,
+        freq: 1000,
+        litTerm: null
+      };
+
+      function updateUI() {
+        document.getElementById('tab-db').classList.toggle('active', st.tab === 'db');
+        document.getElementById('tab-wave').classList.toggle('active', st.tab === 'wave');
+        document.getElementById('panel-db').style.display = st.tab === 'db' ? 'flex' : 'none';
+        document.getElementById('panel-wave').style.display = st.tab === 'wave' ? 'flex' : 'none';
+
+        const note = document.getElementById('insight-note');
+        if (st.tab === 'db') {
+          const dSpl = 20 * Math.log10(st.mult);
+          const dPwl = 10 * Math.log10(st.mult);
+          const sone = Math.pow(2, (st.phon - 40) / 10);
+
+          document.getElementById('val-mult').textContent = st.mult.toFixed(1) + '배';
+          document.getElementById('kpi-spl').textContent = '+' + dSpl.toFixed(1) + ' dB';
+          document.getElementById('kpi-pwl').textContent = '+' + dPwl.toFixed(1) + ' dB';
+          document.getElementById('val-sone').textContent = st.phon + ' phon = ' + sone.toFixed(1) + ' sone';
+          document.getElementById('stage-title').textContent = '음압 20 log(P/P₀) → 정사각형 P² 넓이 vs 파워 10 log(W/W₀)';
+
+          if (st.litTerm === 'sone') {
+            note.textContent = '40 phon(1,000 Hz, 40 dB) = 1 sone 기준! 10 phon 증가할 때마다 주관적 크기(sone)는 2배씩 커집니다.';
+          } else {
+            note.textContent = '배수 k = ' + st.mult.toFixed(1) + '배 → 음압(진폭)은 에너지가 k² = ' + (st.mult * st.mult).toFixed(1) + '배(+ ' + dSpl.toFixed(1) + ' dB), 파워는 k배(+ ' + dPwl.toFixed(1) + ' dB)입니다.';
+          }
+        } else {
+          const c = 331.5 + 0.6 * st.temp;
+          const lam = c / st.freq;
+          const f1 = st.freq / Math.SQRT2;
+          const f2 = st.freq * Math.SQRT2;
+
+          document.getElementById('val-temp').textContent = st.temp + ' ℃';
+          document.getElementById('val-freq').textContent = st.freq.toLocaleString() + ' Hz';
+          document.getElementById('kpi-spd').textContent = c.toFixed(1) + ' m/s';
+          document.getElementById('kpi-lam').textContent = lam.toFixed(3) + ' m';
+          document.getElementById('stage-title').textContent = '기온별 음속 c=331.5+0.6t · 파장 λ=c/f · 1/1 옥타브밴드';
+          note.textContent = st.temp + '℃ 음속 ' + c.toFixed(1) + ' m/s에서 ' + st.freq + ' Hz 파장은 ' + lam.toFixed(3) + ' m이며, 1/1 옥타브 대역은 ' + Math.round(f1) + ' ~ ' + Math.round(f2) + ' Hz (f₂/f₁ = 2)입니다.';
+        }
+      }
+
+      function drawDbScene(ctx, w, h, now) {
+        const halfW = w * 0.52;
+        const t = now * 0.004;
+
+        // Vertical divider
+        ctx.strokeStyle = P.grid;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(halfW, 18);
+        ctx.lineTo(halfW, h - 18);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Highlight box if term active
+        if (st.litTerm === 'spl20') {
+          ctx.fillStyle = P.accentSoft;
+          ctx.fillRect(8, 8, halfW - 16, h - 16);
+        } else if (st.litTerm === 'pwl10') {
+          ctx.fillStyle = 'rgba(43, 106, 143, 0.14)';
+          ctx.fillRect(halfW + 8, 8, w - halfW - 16, h - 16);
+        }
+
+        // LEFT: Pressure P -> Square P² (20 log)
+        ctx.font = 'bold 13px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('① 음압 P (×' + st.mult.toFixed(1) + ') → 에너지 I ∝ P² (×' + (st.mult * st.mult).toFixed(1) + ')', 16, 28);
+
+        const maxSide = Math.min(halfW - 74, h - 135);
+        const side = Math.max(24, maxSide * (st.mult / 10));
+        const baseSide = Math.max(12, maxSide * (1 / 10));
+        const sx = halfW * 0.5 - side / 2;
+        const sy = h * 0.52 - side / 2 + 6;
+
+        // Energy square P²
+        ctx.fillStyle = 'rgba(192, 86, 33, 0.18)';
+        ctx.fillRect(sx, sy, side, side);
+        ctx.strokeStyle = P.accent;
+        ctx.lineWidth = 2.4;
+        ctx.strokeRect(sx, sy, side, side);
+
+        // Sub-grid cells showing k x k squares
+        const cells = Math.min(10, Math.round(st.mult));
+        if (cells > 1) {
+          ctx.strokeStyle = 'rgba(192, 86, 33, 0.35)';
+          ctx.lineWidth = 1;
+          for (let i = 1; i < cells; i++) {
+            const gx = sx + (side * i) / cells;
+            const gy = sy + (side * i) / cells;
+            ctx.beginPath();
+            ctx.moveTo(gx, sy);
+            ctx.lineTo(gx, sy + side);
+            ctx.moveTo(sx, gy);
+            ctx.lineTo(sx + side, gy);
+            ctx.stroke();
+          }
+        }
+
+        // Reference 1x1 unit square in top-left corner
+        ctx.fillStyle = P.navyMid;
+        ctx.fillRect(sx, sy, baseSide, baseSide);
+
+        // Pulsing wave inside square
+        ctx.strokeStyle = P.accent;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        const waveAmp = Math.min(side * 0.38, 46);
+        for (let px = 0; px <= side; px += 3) {
+          const wy = sy + side / 2 + Math.sin(px * 0.12 - t) * waveAmp;
+          if (px === 0) ctx.moveTo(sx + px, wy);
+          else ctx.lineTo(sx + px, wy);
+        }
+        ctx.stroke();
+
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 13px NanumGothic, sans-serif';
+        ctx.fillStyle = P.accent;
+        ctx.fillText('20 log₁₀(' + st.mult.toFixed(1) + ') = +' + (20 * Math.log10(st.mult)).toFixed(1) + ' dB', halfW * 0.5, h - 22);
+        ctx.font = '11px NanumGothic, sans-serif';
+        ctx.fillStyle = P.muted;
+        ctx.fillText('한 변(음압 P) ' + st.mult.toFixed(1) + '배 → 넓이(에너지 P²) ' + (st.mult * st.mult).toFixed(1) + '배', halfW * 0.5, h - 40);
+
+        // RIGHT: Power W -> Linear Bar (10 log) + Sone meter
+        ctx.textAlign = 'left';
+        ctx.font = 'bold 13px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('② 파워 W (×' + st.mult.toFixed(1) + ') → 10 log', halfW + 16, 28);
+
+        const rx = halfW + 24;
+        const barMaxW = w - halfW - 48;
+        const barY = 58;
+        const barH = 34;
+
+        ctx.fillStyle = P.tint;
+        ctx.fillRect(rx, barY, barMaxW, barH);
+        ctx.strokeStyle = P.grid;
+        ctx.strokeRect(rx, barY, barMaxW, barH);
+
+        const fillW = barMaxW * (st.mult / 10);
+        ctx.fillStyle = P.navyMid;
+        ctx.fillRect(rx, barY, fillW, barH);
+        // Unit ticks
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 1.2;
+        for (let k = 1; k < Math.floor(st.mult); k++) {
+          const tx = rx + (barMaxW * k) / 10;
+          ctx.beginPath();
+          ctx.moveTo(tx, barY);
+          ctx.lineTo(tx, barY + barH);
+          ctx.stroke();
+        }
+
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navyMid;
+        ctx.fillText('10 log₁₀(' + st.mult.toFixed(1) + ') = +' + (10 * Math.log10(st.mult)).toFixed(1) + ' dB (에너지 선형 비례)', rx, barY + barH + 20);
+
+        // Bottom-right: sone = 2^((phon-40)/10) curve
+        const boxY = barY + barH + 46;
+        const boxH = h - boxY - 34;
+        ctx.fillStyle = st.litTerm === 'sone' ? P.accentSoft : P.tint;
+        ctx.fillRect(rx, boxY, barMaxW, boxH);
+        ctx.strokeStyle = st.litTerm === 'sone' ? P.accent : P.grid;
+        ctx.lineWidth = st.litTerm === 'sone' ? 2 : 1;
+        ctx.strokeRect(rx, boxY, barMaxW, boxH);
+
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('청감 크기: sone = 2^((phon − 40)/10)', rx + 8, boxY + 18);
+
+        const phons = [40, 50, 60, 70, 80, 90];
+        const colW = (barMaxW - 20) / phons.length;
+        const maxSoneH = Math.max(24, boxH - 54);
+        phons.forEach(function (ph, idx) {
+          const sn = Math.pow(2, (ph - 40) / 10);
+          const bh = Math.max(6, (Math.log2(sn) + 1) / 6 * maxSoneH);
+          const bx = rx + 10 + idx * colW + 4;
+          const by = boxY + boxH - 22 - bh;
+          const isSel = ph === st.phon;
+          ctx.fillStyle = isSel ? P.accent : P.navy4;
+          ctx.fillRect(bx, by, colW - 8, bh);
+
+          ctx.textAlign = 'center';
+          ctx.font = isSel ? 'bold 10px NanumGothic, sans-serif' : '10px NanumGothic, sans-serif';
+          ctx.fillStyle = isSel ? P.accent : P.muted;
+          ctx.fillText(ph + '', bx + (colW - 8) / 2, boxY + boxH - 8);
+          ctx.fillStyle = isSel ? P.accent : P.navy;
+          ctx.fillText(sn + 's', bx + (colW - 8) / 2, by - 4);
+        });
+        ctx.textAlign = 'left';
+      }
+
+      function drawWaveScene(ctx, w, h, now) {
+        const c = 331.5 + 0.6 * st.temp;
+        const lam = c / st.freq;
+        const phase = now * 0.004 * (c / 340);
+
+        // TOP HALF: Travelling acoustic wave with wavelength caliper
+        const topH = h * 0.54;
+        const midY = topH * 0.56;
+        const padX = 28;
+        const spanW = w - padX * 2;
+
+        if (st.litTerm === 'wave') {
+          ctx.fillStyle = P.accentSoft;
+          ctx.fillRect(10, 8, w - 20, topH - 12);
+        }
+
+        ctx.font = 'bold 13px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('음파 전파: c = 331.5 + 0.6(' + st.temp + ') = ' + c.toFixed(1) + ' m/s  →  λ = c / f = ' + lam.toFixed(3) + ' m', 18, 26);
+
+        // Baseline
+        ctx.strokeStyle = P.grid;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(padX, midY);
+        ctx.lineTo(w - padX, midY);
+        ctx.stroke();
+
+        // Scale: represent 1.5 m across spanW (clamped visually for readability)
+        const viewMeters = Math.max(0.6, Math.min(3.5, lam * 3.2));
+        const lamPx = (lam / viewMeters) * spanW;
+        const amp = Math.min(44, topH * 0.25);
+
+        ctx.strokeStyle = P.navyMid;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        for (let x = 0; x <= spanW; x += 2) {
+          const y = midY - Math.sin((x / lamPx) * Math.PI * 2 - phase) * amp;
+          if (x === 0) ctx.moveTo(padX + x, y);
+          else ctx.lineTo(padX + x, y);
+        }
+        ctx.stroke();
+
+        // Caliper showing exactly 1 wavelength λ
+        const calX1 = padX + spanW * 0.18;
+        const calX2 = Math.min(w - padX, calX1 + lamPx);
+        const calY = midY - amp - 14;
+        ctx.strokeStyle = P.accent;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(calX1, calY - 6);
+        ctx.lineTo(calX1, calY + 6);
+        ctx.moveTo(calX1, calY);
+        ctx.lineTo(calX2, calY);
+        ctx.moveTo(calX2, calY - 6);
+        ctx.lineTo(calX2, calY + 6);
+        ctx.stroke();
+
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.accent;
+        ctx.fillText('1 파장 λ = ' + lam.toFixed(3) + ' m (' + (lam * 100).toFixed(1) + ' cm)', (calX1 + calX2) / 2, calY - 6);
+        ctx.textAlign = 'left';
+
+        // BOTTOM HALF: 1/1 Octave band log-frequency bar
+        const botTop = topH + 8;
+        const botH = h - botTop - 14;
+        ctx.fillStyle = st.litTerm === 'oct' ? P.accentSoft : P.tint;
+        ctx.fillRect(18, botTop, w - 36, botH);
+        ctx.strokeStyle = st.litTerm === 'oct' ? P.accent : P.grid;
+        ctx.lineWidth = st.litTerm === 'oct' ? 2 : 1;
+        ctx.strokeRect(18, botTop, w - 36, botH);
+
+        const f1 = st.freq / Math.SQRT2;
+        const f2 = st.freq * Math.SQRT2;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('1/1 옥타브밴드: f₁ = f_c/√2 (' + Math.round(f1) + ' Hz)  ~  f₂ = f_c√2 (' + Math.round(f2) + ' Hz)  [대역폭 = ' + Math.round(f2 - f1) + ' Hz]', 28, botTop + 22);
+
+        const axisY = botTop + botH - 28;
+        const axL = 36;
+        const axR = w - 36;
+        const logMin = Math.log2(63);
+        const logMax = Math.log2(8000);
+        function fToX(freq) {
+          const frac = (Math.log2(freq) - logMin) / (logMax - logMin);
+          return axL + Math.max(0, Math.min(1, frac)) * (axR - axL);
+        }
+
+        // Shaded 1/1 octave band
+        const x1 = fToX(f1);
+        const x2 = fToX(f2);
+        const xc = fToX(st.freq);
+        ctx.fillStyle = 'rgba(192, 86, 33, 0.24)';
+        ctx.fillRect(x1, botTop + 34, x2 - x1, axisY - (botTop + 34));
+        ctx.strokeStyle = P.accent;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x1, botTop + 34, x2 - x1, axisY - (botTop + 34));
+
+        // Center frequency marker
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(xc, botTop + 34);
+        ctx.lineTo(xc, axisY);
+        ctx.stroke();
+
+        // Standard center ticks
+        const stds = [63, 125, 250, 500, 1000, 2000, 4000, 8000];
+        ctx.strokeStyle = P.muted;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(axL, axisY);
+        ctx.lineTo(axR, axisY);
+        ctx.stroke();
+
+        ctx.textAlign = 'center';
+        ctx.font = '10px NanumGothic, sans-serif';
+        stds.forEach(function (sf) {
+          const tx = fToX(sf);
+          ctx.beginPath();
+          ctx.moveTo(tx, axisY);
+          ctx.lineTo(tx, axisY + 5);
+          ctx.stroke();
+          ctx.fillStyle = Math.abs(sf - st.freq) < 20 ? P.accent : P.muted;
+          ctx.fillText(sf >= 1000 ? (sf / 1000) + 'k' : String(sf), tx, axisY + 17);
+        });
+        ctx.textAlign = 'left';
+      }
+
+      function frame(now) {
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        if (st.tab === 'db') drawDbScene(ctx, w, h, now);
+        else drawWaveScene(ctx, w, h, now);
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('tab-db').addEventListener('click', function () { st.tab = 'db'; updateUI(); });
+      document.getElementById('tab-wave').addEventListener('click', function () { st.tab = 'wave'; updateUI(); });
+      document.getElementById('sl-mult').addEventListener('input', function (e) { st.mult = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-phon').addEventListener('input', function (e) { st.phon = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-temp').addEventListener('input', function (e) { st.temp = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-freq').addEventListener('input', function (e) { st.freq = parseInt(e.target.value, 10); updateUI(); });
+
+      function setMult(k) { st.mult = k; document.getElementById('sl-mult').value = String(k); updateUI(); }
+      document.getElementById('pre-k2').addEventListener('click', function () { setMult(2); });
+      document.getElementById('pre-k4').addEventListener('click', function () { setMult(4); });
+      document.getElementById('pre-k10').addEventListener('click', function () { setMult(10); });
+
+      function setFreq(f, t) {
+        st.freq = f;
+        document.getElementById('sl-freq').value = String(f);
+        if (typeof t === 'number') {
+          st.temp = t;
+          document.getElementById('sl-temp').value = String(t);
+        }
+        updateUI();
+      }
+      document.getElementById('pre-250').addEventListener('click', function () { setFreq(250); });
+      document.getElementById('pre-500').addEventListener('click', function () { setFreq(500); });
+      document.getElementById('pre-1000').addEventListener('click', function () { setFreq(1000, 25); });
+      document.getElementById('pre-2000').addEventListener('click', function () { setFreq(2000); });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+        if (term === 'wave' || term === 'oct') {
+          st.tab = 'wave';
+          updateUI();
+        } else if (term === 'spl20' || term === 'pwl10' || term === 'sone') {
+          st.tab = 'db';
+          updateUI();
+        }
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

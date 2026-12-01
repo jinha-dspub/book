@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w04 인체 안전용량 (SHD) · ADI · 공기 중 허용농도 역산</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span>동물 역치(ThD₀) → ÷SF 안전계수 축소 → 8시간 호흡량·잔류율로 공기 허용농도 역산</span>
+        <span class="embed-badge">SHD → Air OEL Pipeline</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="SHD ADI 및 공기 중 허용농도 역산 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="kpi-grid">
+        <div class="kpi-box is-accent">
+          <div class="kpi-label">공기 중 허용농도 C = SHD/(T·V·R)</div>
+          <div class="kpi-value" id="kpi-c">0.035 mg/m³</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">인체 안전용량 SHD (mg/day)</div>
+          <div class="kpi-value" id="kpi-shd">0.350 mg</div>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-box">
+          <div class="kpi-label">ADI = ThD₀ / SF (mg/kg)</div>
+          <div class="kpi-value" id="kpi-adi">0.0050 mg/kg</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">유효 호흡부피 (T × V × R)</div>
+          <div class="kpi-value" id="kpi-vol">10.0 m³</div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>동물 역치 ThD₀ / NOAEL</span>
+          <span class="control-val" id="val-thd">0.50 mg/kg</span>
+        </div>
+        <input type="range" id="sl-thd" min="0.1" max="10.0" step="0.1" value="0.5">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>안전계수 SF (종간 10 × 개인차 10)</span>
+          <span class="control-val" id="val-sf">100</span>
+        </div>
+        <div class="toggle-row">
+          <button type="button" class="chip-btn" id="sf-10">SF = 10</button>
+          <button type="button" class="chip-btn accent active" id="sf-100">SF = 100 (기본)</button>
+          <button type="button" class="chip-btn" id="sf-1000">SF = 1,000</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>근로자 체중 W (kg)</span>
+          <span class="control-val" id="val-w">70 kg</span>
+        </div>
+        <input type="range" id="sl-w" min="45" max="90" step="5" value="70">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>호흡률 V (m³/h) · 잔류율 R</span>
+          <span class="control-val" id="val-vr">1.25 m³/h · R=1.0</span>
+        </div>
+        <input type="range" id="sl-v" min="0.80" max="2.00" step="0.05" value="1.25">
+        <input type="range" id="sl-r" min="0.4" max="1.0" step="0.1" value="1.0">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>기출 대표 프리셋</span></div>
+        <div class="preset-row">
+          <button type="button" class="chip-btn accent" id="pre-pb">납 기출 (0.035)</button>
+          <button type="button" class="chip-btn" id="pre-a">물질A 기출 (0.50)</button>
+          <button type="button" class="chip-btn" id="pre-cu">구리 기출 (0.048)</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        동물 역치 0.5 mg/kg을 종간(÷10)·개인차(÷10)로 줄인 뒤 체중 70 kg을 곱해 SHD=0.35 mg을 얻고, 8h 호흡량 10 m³로 나누면 0.035 mg/m³입니다.
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        thd: 0.5,
+        sf: 100,
+        w: 70,
+        t: 8,
+        v: 1.25,
+        r: 1.0,
+        litTerm: null
+      };
+
+      const cSpring = new window.IHPhysics.SpringValue(0.035, 80, 14);
+      const volSpring = new window.IHPhysics.SpringValue(10.0, 80, 14);
+
+      function compute() {
+        const adi = st.thd / st.sf;
+        const shd = adi * st.w;
+        const effVol = st.t * st.v * st.r;
+        const cair = shd / effVol;
+        return { adi, shd, effVol, cair };
+      }
+
+      function updateUI() {
+        const m = compute();
+        cSpring.setTarget(m.cair);
+        volSpring.setTarget(m.effVol);
+
+        document.getElementById('val-thd').textContent = st.thd.toFixed(2) + ' mg/kg';
+        document.getElementById('val-sf').textContent = String(st.sf);
+        document.getElementById('val-w').textContent = st.w + ' kg';
+        document.getElementById('val-vr').textContent = st.v.toFixed(2) + ' m³/h · R=' + st.r.toFixed(1);
+
+        document.getElementById('kpi-adi').textContent = m.adi.toFixed(4) + ' mg/kg';
+        document.getElementById('kpi-shd').textContent = m.shd.toFixed(3) + ' mg';
+        document.getElementById('kpi-vol').textContent = m.effVol.toFixed(2) + ' m³';
+        document.getElementById('kpi-c').textContent = m.cair.toFixed(3) + ' mg/m³';
+
+        [10, 100, 1000].forEach(function (sfv) {
+          document.getElementById('sf-' + sfv).classList.toggle('active', st.sf === sfv);
+        });
+
+        document.getElementById('insight-note').textContent =
+          'ThD₀(' + st.thd.toFixed(2) + ') ÷ SF(' + st.sf + ') = ADI(' + m.adi.toFixed(4) + ' mg/kg) × ' +
+          st.w + ' kg = SHD(' + m.shd.toFixed(3) + ' mg). 이를 8h 유효호흡량 ' + m.effVol.toFixed(2) +
+          ' m³로 나누면 공기 허용농도 C = ' + m.cair.toFixed(3) + ' mg/m³입니다.';
+      }
+
+      function drawBox(ctx, x, y, w, h, fill, stroke, lw) {
+        ctx.fillStyle = fill;
+        ctx.fillRect(x, y, w, h);
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = lw || 1.5;
+        ctx.strokeRect(x, y, w, h);
+      }
+
+      let lastTime = performance.now();
+      function frame(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        const m = compute();
+        const curVol = volSpring.step(dt);
+        cSpring.step(dt);
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        const padL = 22;
+        const padR = 22;
+        const innerW = w - padL - padR;
+
+        // === TOP STAGE: Safety Factor Reduction Cascade ===
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('① 동물 역치 → 안전계수(SF) 단계 축소 → 1일 인체 안전용량(SHD)', padL, 24);
+
+        const steps = [
+          { title: '동물 역치 ThD₀', val: st.thd.toFixed(2) + ' mg/kg', sub: '실험동물 무작용량', col: P.navyMid, lit: st.litTerm === 'adi' },
+          { title: '÷ 10 (종간)', val: (st.thd / 10).toFixed(3) + ' mg/kg', sub: '동물 → 사람 외삽', col: P.navy3, lit: st.litTerm === 'sf' },
+          { title: '÷ ' + (st.sf / 10) + ' (개인·추가)', val: m.adi.toFixed(4) + ' mg/kg', sub: '인체 ADI (SF=' + st.sf + ')', col: P.navy4, lit: st.litTerm === 'sf' || st.litTerm === 'adi' },
+          { title: '× 체중 ' + st.w + 'kg', val: m.shd.toFixed(3) + ' mg', sub: '1일 SHD (총 허용량)', col: P.accent, lit: st.litTerm === 'shd' }
+        ];
+
+        const gap = 14;
+        const bw = (innerW - gap * 3) / 4;
+        const topY = 38;
+        const maxBh = 72;
+
+        steps.forEach(function (s, i) {
+          const bx = padL + i * (bw + gap);
+          const frac = i === 0 ? 1.0 : (i === 1 ? 0.72 : (i === 2 ? 0.50 : 0.85));
+          const bh = Math.round(maxBh * frac);
+          const by = topY + (maxBh - bh);
+
+          drawBox(ctx, bx, by, bw, bh, s.col, s.lit ? P.navy : s.col, s.lit ? 2.8 : 1);
+
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = 'bold 10px NanumGothic, sans-serif';
+          ctx.fillText(s.title, bx + 6, by + 16);
+          ctx.font = 'bold 12px NanumGothic, sans-serif';
+          ctx.fillText(s.val, bx + 6, by + 32);
+
+          ctx.fillStyle = P.muted;
+          ctx.font = '10px NanumGothic, sans-serif';
+          ctx.fillText(s.sub, bx + 2, topY + maxBh + 14);
+
+          if (i < 3) {
+            const ax = bx + bw + 2;
+            const ay = topY + maxBh / 2;
+            ctx.fillStyle = P.navy;
+            ctx.font = 'bold 13px NanumGothic, sans-serif';
+            ctx.fillText('→', ax, ay + 4);
+          }
+        });
+
+        // === BOTTOM STAGE: 8-hour Breathing Volume Grid & Air Concentration ===
+        const botTop = topY + maxBh + 38;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('② SHD (' + m.shd.toFixed(3) + ' mg)를 8시간 유효 호흡 공기량(' + curVol.toFixed(2) + ' m³)에 나누어 담기', padL, botTop);
+
+        // Draw hourly breathing blocks (8 hours)
+        const blockAreaY = botTop + 14;
+        const blockH = Math.max(54, h - blockAreaY - 62);
+        const slotGap = 5;
+        const slotW = (innerW - slotGap * 7) / 8;
+
+        // Height reflects V * R (hourly effective air volume, max ~2.0 m3/h)
+        const hrVol = st.v * st.r;
+        const fillH = Math.min(blockH - 8, (hrVol / 2.0) * (blockH - 8));
+        const litResp = st.litTerm === 'resp';
+
+        for (let hr = 0; hr < 8; hr++) {
+          const sx = padL + hr * (slotW + slotGap);
+          // Full hourly container (V)
+          const rawH = Math.min(blockH - 8, (st.v / 2.0) * (blockH - 8));
+          drawBox(ctx, sx, blockAreaY + blockH - rawH, slotW, rawH, P.tint, P.navy4, 1);
+
+          // Retained portion (V * R)
+          drawBox(
+            ctx,
+            sx,
+            blockAreaY + blockH - fillH,
+            slotW,
+            fillH,
+            litResp ? 'rgba(192,86,33,0.45)' : 'rgba(43,106,143,0.55)',
+            litResp ? P.accent : P.navyMid,
+            litResp ? 2 : 1.2
+          );
+
+          ctx.fillStyle = P.navy;
+          ctx.font = 'bold 10px NanumGothic, sans-serif';
+          ctx.fillText((hr + 1) + 'h', sx + slotW / 2 - 7, blockAreaY + blockH + 14);
+        }
+
+        // Result callout banner at bottom
+        const resY = h - 34;
+        const litAir = st.litTerm === 'cair';
+        drawBox(ctx, padL, resY, innerW, 26, litAir ? P.accent : P.tint, litAir ? P.accent : P.navyMid, 1.5);
+        ctx.fillStyle = litAir ? '#FFFFFF' : P.navy;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText(
+          '공기 중 허용농도 C = ' + m.shd.toFixed(3) + ' mg ÷ (' + st.t + 'h × ' + st.v.toFixed(2) + ' m³/h × ' + st.r.toFixed(1) + ') = ' + m.cair.toFixed(3) + ' mg/m³',
+          padL + 10,
+          resY + 17
+        );
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('sl-thd').addEventListener('input', function (e) { st.thd = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-w').addEventListener('input', function (e) { st.w = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-v').addEventListener('input', function (e) { st.v = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-r').addEventListener('input', function (e) { st.r = parseFloat(e.target.value); updateUI(); });
+
+      [10, 100, 1000].forEach(function (sfv) {
+        document.getElementById('sf-' + sfv).addEventListener('click', function () {
+          st.sf = sfv;
+          updateUI();
+        });
+      });
+
+      function setPreset(thd, sf, wv, vv, rv) {
+        st.thd = thd; st.sf = sf; st.w = wv; st.v = vv; st.r = rv;
+        document.getElementById('sl-thd').value = String(thd);
+        document.getElementById('sl-w').value = String(wv);
+        document.getElementById('sl-v').value = String(vv);
+        document.getElementById('sl-r').value = String(rv);
+        updateUI();
+      }
+
+      document.getElementById('pre-pb').addEventListener('click', function () { setPreset(0.5, 100, 70, 1.25, 1.0); });
+      document.getElementById('pre-a').addEventListener('click', function () { setPreset(10.0, 100, 50, 1.25, 1.0); });
+      document.getElementById('pre-cu').addEventListener('click', function () { setPreset(0.8, 100, 70, 1.45, 1.0); });
+
+      window.IHPhysics.listenHighlightTerm(function (term) { st.litTerm = term; });
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

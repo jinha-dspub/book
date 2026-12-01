@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w12 NIOSH 들기공식 (RWL 6승수 · 들기지수 LI) 스틱맨 실험실</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span>NIOSH 스틱맨 들기 자세 &amp; 23 kg 6승수 깎임 실험실</span>
+        <span class="embed-badge">Canvas Ergonomics Kinematics</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="NIOSH 들기 자세 스틱맨과 6승수 RWL 막대 비교"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="kpi-grid">
+        <div class="kpi-box">
+          <div class="kpi-label">권장무게한계 RWL</div>
+          <div class="kpi-value" id="kpi-rwl">7.00 kg</div>
+        </div>
+        <div class="kpi-box is-accent" id="kpi-li-box">
+          <div class="kpi-label">들기지수 LI (W/RWL)</div>
+          <div class="kpi-value" id="kpi-li">2.14 (주의)</div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>수평거리 H (25~63 cm)</span>
+          <span class="control-val" id="val-h">50 cm (HM 0.50)</span>
+        </div>
+        <input type="range" id="sl-h" min="25" max="63" step="1" value="50">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>수직높이 V (최적 75 cm)</span>
+          <span class="control-val" id="val-v">50 cm (VM 0.93)</span>
+        </div>
+        <input type="range" id="sl-v" min="5" max="150" step="5" value="50">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>이동거리 D (25~120 cm)</span>
+          <span class="control-val" id="val-d">45 cm (DM 0.92)</span>
+        </div>
+        <input type="range" id="sl-d" min="25" max="120" step="5" value="45">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>비대칭 비틀림 A (0~135°)</span>
+          <span class="control-val" id="val-a">45° (AM 0.86)</span>
+        </div>
+        <input type="range" id="sl-a" min="0" max="135" step="5" value="45">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>빈도승수 FM · 실제무게 W</span>
+          <span class="control-val" id="val-fw">FM 0.88 · W 15 kg</span>
+        </div>
+        <input type="range" id="sl-fm" min="0.30" max="1.00" step="0.02" value="0.88">
+        <input type="range" id="sl-w" min="5" max="35" step="1" value="15">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>결합승수 CM (손잡이 파지)</span></div>
+        <div class="toggle-row">
+          <button type="button" class="chip-btn" id="cm-good">좋음 (1.00)</button>
+          <button type="button" class="chip-btn active" id="cm-fair">보통 (0.95)</button>
+          <button type="button" class="chip-btn" id="cm-poor">나쁨 (0.90)</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>빠른 프리셋</span></div>
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-opt">최적자세 (23kg)</button>
+          <button type="button" class="chip-btn" id="pre-ex">교재예제 (LI 2.14)</button>
+          <button type="button" class="chip-btn" id="pre-bad">허리위험 (LI≥3)</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        가장 작은 승수(주황색)가 공학적 개선 1순위입니다! 상자를 몸에 붙이면(H↓) 지렛대 토크가 급감해 RWL이 크게 올라갑니다.
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        H: 50,
+        V: 50,
+        D: 45,
+        A: 45,
+        FM: 0.88,
+        CM: 0.95,
+        W: 15,
+        litTerm: null
+      };
+
+      const spH = new window.IHPhysics.SpringValue(50, 100, 14);
+      const spV = new window.IHPhysics.SpringValue(50, 100, 14);
+      const spA = new window.IHPhysics.SpringValue(45, 100, 14);
+      const spRwl = new window.IHPhysics.SpringValue(7.0, 90, 14);
+
+      function compute() {
+        const HM = Math.min(1.0, 25 / st.H);
+        const VM = Math.max(0, 1 - 0.003 * Math.abs(st.V - 75));
+        const DM = Math.min(1.0, 0.82 + 4.5 / Math.max(25, st.D));
+        const AM = Math.max(0, 1 - 0.0032 * st.A);
+        const FM = st.FM;
+        const CM = st.CM;
+        const rwl = 23 * HM * VM * DM * AM * FM * CM;
+        const li = rwl > 0.01 ? st.W / rwl : 99;
+        const mults = [
+          { key: 'hm', label: 'HM (수평)', val: HM, tip: '상자를 몸에 밀착(H↓)' },
+          { key: 'vm', label: 'VM (수직)', val: VM, tip: '작업대 높이 75cm 조정' },
+          { key: 'dm', label: 'DM (이동)', val: DM, tip: '수직 이동거리 D 축소' },
+          { key: 'am', label: 'AM (비틀림)', val: AM, tip: '발을 돌려 비틀림 제거' },
+          { key: 'fm', label: 'FM (빈도)', val: FM, tip: '들기 빈도 축소·순환' },
+          { key: 'cm', label: 'CM (파지)', val: CM, tip: '손잡이 부착(CM=1.0)' }
+        ];
+        let worst = mults[0];
+        mults.forEach(function (m) {
+          if (m.val < worst.val) worst = m;
+        });
+        return { HM, VM, DM, AM, FM, CM, rwl, li, mults, worst };
+      }
+
+      function updateUI() {
+        const r = compute();
+        spH.setTarget(st.H);
+        spV.setTarget(st.V);
+        spA.setTarget(st.A);
+        spRwl.setTarget(r.rwl);
+
+        document.getElementById('val-h').textContent = st.H + ' cm (HM ' + r.HM.toFixed(2) + ')';
+        document.getElementById('val-v').textContent = st.V + ' cm (VM ' + r.VM.toFixed(2) + ')';
+        document.getElementById('val-d').textContent = st.D + ' cm (DM ' + r.DM.toFixed(2) + ')';
+        document.getElementById('val-a').textContent = st.A + '° (AM ' + r.AM.toFixed(2) + ')';
+        document.getElementById('val-fw').textContent = 'FM ' + st.FM.toFixed(2) + ' · W ' + st.W + ' kg';
+
+        document.getElementById('kpi-rwl').textContent = r.rwl.toFixed(2) + ' kg';
+        const liBox = document.getElementById('kpi-li-box');
+        liBox.classList.remove('is-ok', 'is-accent', 'is-danger');
+        let tag = '안전';
+        if (r.li < 1) {
+          liBox.classList.add('is-ok');
+          tag = '안전';
+        } else if (r.li < 3) {
+          liBox.classList.add('is-accent');
+          tag = '주의';
+        } else {
+          liBox.classList.add('is-danger');
+          tag = '위험';
+        }
+        document.getElementById('kpi-li').textContent = r.li.toFixed(2) + ' (' + tag + ')';
+
+        document.getElementById('cm-good').classList.toggle('active', st.CM === 1.0);
+        document.getElementById('cm-fair').classList.toggle('active', st.CM === 0.95);
+        document.getElementById('cm-poor').classList.toggle('active', st.CM === 0.90);
+
+        const note = document.getElementById('insight-note');
+        if (r.worst.val >= 0.995) {
+          note.textContent = '이상적인 최적 들기 자세입니다! 모든 승수가 1.00이므로 RWL = 23.0 kg (하중상수 그대로 유지).';
+        } else {
+          note.textContent =
+            '개선 1순위: ' + r.worst.label + ' = ' + r.worst.val.toFixed(2) + ' → ' + r.worst.tip +
+            '! (1981 구버전 대응: MPL = 3×AL, LI ≥ 3이면 즉시 공학적 재설계)';
+        }
+      }
+
+      let lastTime = performance.now();
+      function frame(now) {
+        const dt = (now - lastTime) / 1000;
+        lastTime = now;
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        const curH = spH.step(dt);
+        const curV = spV.step(dt);
+        const curA = spA.step(dt);
+        const animRwl = Math.max(0.1, spRwl.step(dt));
+        const r = compute();
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        // Split canvas: Left 48% stickman, Right 52% waterfall bars
+        const splitX = Math.round(w * 0.47);
+        ctx.strokeStyle = P.grid;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(splitX, 14);
+        ctx.lineTo(splitX, h - 14);
+        ctx.stroke();
+
+        // === LEFT: Side-view Stickman Lifting Box ===
+        const floorY = h - 34;
+        const pxPerCm = Math.min(1.55, (h - 95) / 165);
+        const ankleX = Math.max(54, splitX * 0.34);
+
+        // Floor line
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(16, floorY);
+        ctx.lineTo(splitX - 14, floorY);
+        ctx.stroke();
+
+        // Optimal V = 75 cm dashed reference line
+        const optVY = floorY - 75 * pxPerCm;
+        ctx.strokeStyle = 'rgba(30, 107, 82, 0.45)';
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(18, optVY);
+        ctx.lineTo(splitX - 16, optVY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = P.ok;
+        ctx.font = '10px NanumGothic, sans-serif';
+        ctx.fillText('최적 V=75cm', 18, optVY - 4);
+
+        // Stickman kinematics driven by H, V, A
+        const handX = ankleX + curH * pxPerCm;
+        const handY = floorY - curV * pxPerCm;
+        const lowFactor = Math.max(0, (75 - curV) / 75);
+        const reachFactor = Math.max(0, (curH - 25) / 38);
+        const hipX = ankleX - 8 - lowFactor * 16 - reachFactor * 8;
+        const hipY = floorY - (86 - lowFactor * 26) * pxPerCm;
+        const kneeX = ankleX + 10 + lowFactor * 14;
+        const kneeY = floorY - (44 - lowFactor * 10) * pxPerCm;
+
+        const leanAngle = 0.14 + lowFactor * 0.62 + reachFactor * 0.36;
+        const torsoLen = 50 * pxPerCm;
+        const shX = hipX + Math.sin(leanAngle) * torsoLen;
+        const shY = hipY - Math.cos(leanAngle) * torsoLen;
+        const headX = shX + Math.sin(leanAngle * 0.7) * 18 * pxPerCm;
+        const headY = shY - Math.cos(leanAngle * 0.7) * 18 * pxPerCm;
+
+        // Elbow joint between shoulder and hand
+        const elbowX = (shX + handX) * 0.5 - 6;
+        const elbowY = (shY + handY) * 0.5 + 14;
+
+        // Lumbar L5/S1 stress glow
+        const stressAlpha = Math.min(0.65, Math.max(0.08, (r.li - 0.6) * 0.22));
+        const stressColor = r.li >= 3 ? P.danger : (r.li >= 1 ? P.accent : P.ok);
+        ctx.beginPath();
+        ctx.arc(hipX + 2, hipY - 3, 14 + Math.min(10, r.li * 2.5), 0, Math.PI * 2);
+        ctx.fillStyle = r.li >= 3
+          ? 'rgba(180, 84, 78, ' + stressAlpha.toFixed(2) + ')'
+          : (r.li >= 1 ? 'rgba(192, 86, 33, ' + stressAlpha.toFixed(2) + ')' : 'rgba(30, 107, 82, 0.14)');
+        ctx.fill();
+
+        // Draw skeleton
+        ctx.strokeStyle = P.navy;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 4;
+
+        // Legs
+        ctx.beginPath();
+        ctx.moveTo(ankleX, floorY);
+        ctx.lineTo(kneeX, kneeY);
+        ctx.lineTo(hipX, hipY);
+        ctx.stroke();
+
+        // Foot
+        ctx.beginPath();
+        ctx.moveTo(ankleX - 4, floorY);
+        ctx.lineTo(ankleX + 14, floorY);
+        ctx.stroke();
+
+        // Torso
+        ctx.strokeStyle = r.li >= 3 ? P.danger : P.navy;
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(hipX, hipY);
+        ctx.lineTo(shX, shY);
+        ctx.stroke();
+
+        // Head
+        ctx.beginPath();
+        ctx.arc(headX, headY, 10 * pxPerCm, 0, Math.PI * 2);
+        ctx.fillStyle = P.surface;
+        ctx.fill();
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+
+        // Arms
+        ctx.strokeStyle = P.navyMid;
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.moveTo(shX, shY);
+        ctx.lineTo(elbowX, elbowY);
+        ctx.lineTo(handX, handY);
+        ctx.stroke();
+
+        // Box being lifted
+        const boxW = 34;
+        const boxH = 28;
+        const boxX = handX - 8;
+        const boxY = handY - boxH / 2;
+        ctx.fillStyle = st.CM === 1.0 ? P.tint : (st.CM === 0.95 ? '#FBF3EC' : '#F8EAE9');
+        ctx.fillRect(boxX, boxY, boxW, boxH);
+        ctx.strokeStyle = stressColor;
+        ctx.lineWidth = 2.2;
+        ctx.strokeRect(boxX, boxY, boxW, boxH);
+        if (st.CM === 1.0) {
+          ctx.fillStyle = P.ok;
+          ctx.fillRect(boxX + 10, boxY + 4, 14, 4);
+        }
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 10px NanumGothic, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(st.W + 'kg', boxX + boxW / 2, boxY + boxH / 2 + 4);
+        ctx.textAlign = 'left';
+
+        // H dimension arrow
+        const hArrowY = floorY + 14;
+        ctx.strokeStyle = (r.worst.key === 'hm' || st.litTerm === 'hm') ? P.accent : P.navyMid;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(ankleX, hArrowY);
+        ctx.lineTo(handX, hArrowY);
+        ctx.stroke();
+        ctx.font = 'bold 10px NanumGothic, sans-serif';
+        ctx.fillStyle = (r.worst.key === 'hm' || st.litTerm === 'hm') ? P.accent : P.navyMid;
+        ctx.fillText('H=' + Math.round(curH) + 'cm', (ankleX + handX) / 2 - 18, hArrowY + 12);
+
+        // V vertical guide line
+        ctx.strokeStyle = (r.worst.key === 'vm' || st.litTerm === 'vm') ? P.accent : P.muted;
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(boxX + boxW + 8, floorY);
+        ctx.lineTo(boxX + boxW + 8, handY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = (r.worst.key === 'vm' || st.litTerm === 'vm') ? P.accent : P.muted;
+        ctx.fillText('V=' + Math.round(curV), boxX + boxW + 10, (floorY + handY) / 2);
+
+        // Top-left Twist Compass for Asymmetry Angle A
+        const cX = 40;
+        const cY = 44;
+        const cR = 20;
+        ctx.beginPath();
+        ctx.arc(cX, cY, cR, 0, Math.PI * 2);
+        ctx.fillStyle = P.surface;
+        ctx.fill();
+        ctx.strokeStyle = (r.worst.key === 'am' || st.litTerm === 'am') ? P.accent : P.grid;
+        ctx.lineWidth = (r.worst.key === 'am' || st.litTerm === 'am') ? 2.4 : 1.4;
+        ctx.stroke();
+
+        // Sweep wedge for A
+        const aRad = (curA * Math.PI) / 180;
+        if (curA > 1) {
+          ctx.beginPath();
+          ctx.moveTo(cX, cY);
+          ctx.arc(cX, cY, cR - 2, -Math.PI / 2, -Math.PI / 2 + aRad);
+          ctx.closePath();
+          ctx.fillStyle = 'rgba(192, 86, 33, 0.25)';
+          ctx.fill();
+        }
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cX, cY);
+        ctx.lineTo(cX, cY - cR + 3);
+        ctx.stroke();
+        ctx.strokeStyle = P.accent;
+        ctx.beginPath();
+        ctx.moveTo(cX, cY);
+        ctx.lineTo(cX + Math.sin(aRad) * (cR - 3), cY - Math.cos(aRad) * (cR - 3));
+        ctx.stroke();
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 10px NanumGothic, sans-serif';
+        ctx.fillText('비틀림 A=' + Math.round(curA) + '°', cX - 24, cY + cR + 13);
+
+        // === RIGHT: 23 kg Waterfall Bar + 6 Multipliers ===
+        const rx = splitX + 16;
+        const rw = w - rx - 16;
+
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('23 kg 하중상수 → 6승수 깎임 (가장 작은 승수 = 주황 강조)', rx, 24);
+
+        const rowTop = 38;
+        const rowH = Math.min(30, (h - 122) / 7.2);
+        const labelW = 76;
+        const barAreaW = Math.max(80, rw - labelW - 56);
+
+        // Row 0: Load Constant 23 kg
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillText('LC 기준', rx, rowTop + rowH * 0.62);
+        ctx.fillStyle = P.navy;
+        ctx.fillRect(rx + labelW, rowTop + 4, barAreaW, rowH - 8);
+        ctx.fillText('23.0 kg', rx + labelW + barAreaW + 6, rowTop + rowH * 0.62);
+
+        // Rows 1..6: Cumulative waterfall through each multiplier
+        let running = 23.0;
+        r.mults.forEach(function (m, idx) {
+          const prev = running;
+          running *= m.val;
+          const y = rowTop + (idx + 1) * (rowH + 3);
+          const isWorst = m.key === r.worst.key && r.worst.val < 0.995;
+          const isLit = st.litTerm === m.key;
+
+          const prevW = (prev / 23) * barAreaW;
+          const nextW = (running / 23) * barAreaW;
+
+          ctx.font = isWorst || isLit ? 'bold 11px NanumGothic, sans-serif' : '11px NanumGothic, sans-serif';
+          ctx.fillStyle = isWorst || isLit ? P.accent : P.ink;
+          ctx.fillText(m.label, rx, y + rowH * 0.62);
+
+          // Ghost lost portion
+          ctx.fillStyle = isWorst ? 'rgba(192, 86, 33, 0.25)' : 'rgba(127, 166, 195, 0.22)';
+          ctx.fillRect(rx + labelW + nextW, y + 4, Math.max(0, prevW - nextW), rowH - 8);
+
+          // Remaining bar
+          ctx.fillStyle = isWorst || isLit ? P.accent : P.navyMid;
+          ctx.fillRect(rx + labelW, y + 4, Math.max(2, nextW), rowH - 8);
+
+          ctx.fillStyle = isWorst || isLit ? P.accent : P.navy;
+          ctx.font = 'bold 10px NanumGothic, sans-serif';
+          ctx.fillText('×' + m.val.toFixed(2), rx + labelW + barAreaW + 6, y + rowH * 0.62);
+
+          if (isWorst) {
+            ctx.fillStyle = P.accent;
+            ctx.font = 'bold 10px NanumGothic, sans-serif';
+            ctx.fillText('★1순위', rx + labelW + Math.min(barAreaW - 38, nextW + 4), y + rowH * 0.62);
+          }
+        });
+
+        // Bottom comparison: Final RWL vs Actual Weight W
+        const compY = h - 72;
+        ctx.fillStyle = P.surface;
+        ctx.fillRect(rx, compY, rw, 58);
+        ctx.strokeStyle = stressColor;
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(rx, compY, rw, 58);
+
+        const maxKg = Math.max(25, st.W + 2);
+        const cBarW = rw - 20;
+        const rwlBarW = Math.min(cBarW, (animRwl / maxKg) * cBarW);
+        const wBarW = Math.min(cBarW, (st.W / maxKg) * cBarW);
+
+        ctx.fillStyle = P.ok;
+        ctx.fillRect(rx + 10, compY + 10, Math.max(3, rwlBarW), 14);
+        ctx.fillStyle = stressColor;
+        ctx.fillRect(rx + 10, compY + 29, Math.max(3, wBarW), 14);
+
+        ctx.font = 'bold 10px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('RWL ' + r.rwl.toFixed(2) + ' kg', rx + 14 + Math.min(cBarW - 84, rwlBarW), compY + 21);
+        ctx.fillStyle = stressColor;
+        ctx.fillText('실제 W ' + st.W + ' kg → LI = ' + r.li.toFixed(2), rx + 14 + Math.min(cBarW - 125, wBarW), compY + 40);
+
+        ctx.fillStyle = P.muted;
+        ctx.font = '10px NanumGothic, sans-serif';
+        ctx.fillText('판정: <1 안전 · 1~3 주의 · ≥3 위험(공학적 재설계)', rx + 10, compY + 54);
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('sl-h').addEventListener('input', function (e) { st.H = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-v').addEventListener('input', function (e) { st.V = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-d').addEventListener('input', function (e) { st.D = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-a').addEventListener('input', function (e) { st.A = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-fm').addEventListener('input', function (e) { st.FM = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-w').addEventListener('input', function (e) { st.W = parseFloat(e.target.value); updateUI(); });
+
+      document.getElementById('cm-good').addEventListener('click', function () { st.CM = 1.00; updateUI(); });
+      document.getElementById('cm-fair').addEventListener('click', function () { st.CM = 0.95; updateUI(); });
+      document.getElementById('cm-poor').addEventListener('click', function () { st.CM = 0.90; updateUI(); });
+
+      function setPreset(H, V, D, A, FM, CM, W) {
+        st.H = H; st.V = V; st.D = D; st.A = A; st.FM = FM; st.CM = CM; st.W = W;
+        document.getElementById('sl-h').value = String(H);
+        document.getElementById('sl-v').value = String(V);
+        document.getElementById('sl-d').value = String(D);
+        document.getElementById('sl-a').value = String(A);
+        document.getElementById('sl-fm').value = String(FM);
+        document.getElementById('sl-w').value = String(W);
+        updateUI();
+      }
+
+      document.getElementById('pre-opt').addEventListener('click', function () { setPreset(25, 75, 25, 0, 1.00, 1.00, 15); });
+      document.getElementById('pre-ex').addEventListener('click', function () { setPreset(50, 50, 45, 45, 0.88, 0.95, 15); });
+      document.getElementById('pre-bad').addEventListener('click', function () { setPreset(60, 15, 90, 90, 0.72, 0.90, 18); });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

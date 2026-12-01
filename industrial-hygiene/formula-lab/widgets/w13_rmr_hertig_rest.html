@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w13 작업대사율(RMR) · 실동률 · Hertig PWC/3 휴식 시소 실험실</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span id="canvas-title">① Hertig PWC/3 시소 저울 &amp; 60분 작업/휴식 배분 띠</span>
+        <span class="embed-badge">Canvas Work Physiology Lab</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="Hertig PWC/3 시소 저울과 RMR 실동률 계속작업 한계시간 곡선"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="control-group">
+        <div class="control-label"><span>모드 전환 (2탭)</span></div>
+        <div class="toggle-row">
+          <button type="button" class="chip-btn active" id="tab-hertig">① Hertig 시소·배분</button>
+          <button type="button" class="chip-btn" id="tab-rmr">② RMR 실동률·한계</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-box is-accent">
+          <div class="kpi-label" id="kpi1-label">매시간 적정 휴식</div>
+          <div class="kpi-value" id="kpi1-val">18.0 분</div>
+        </div>
+        <div class="kpi-box is-ok">
+          <div class="kpi-label" id="kpi2-label">매시간 적정 작업</div>
+          <div class="kpi-value" id="kpi2-val">42.0 분</div>
+        </div>
+      </div>
+
+      <div id="panel-hertig">
+        <div class="control-group">
+          <div class="control-label">
+            <span>육체적 작업능력 PWC (상한 PWC/3=<span id="val-pwc3">5.0</span>)</span>
+            <span class="control-val" id="val-pwc">15.0 kcal/min</span>
+          </div>
+          <input type="range" id="sl-pwc" min="9" max="21" step="0.5" value="15.0">
+        </div>
+
+        <div class="control-group">
+          <div class="control-label">
+            <span>작업 대사량 E작업 (O₂ <span id="val-o2">1.30</span> L/min)</span>
+            <span class="control-val" id="val-etask">6.5 kcal/min</span>
+          </div>
+          <input type="range" id="sl-etask" min="3.0" max="11.0" step="0.1" value="6.5">
+        </div>
+
+        <div class="control-group">
+          <div class="control-label">
+            <span>휴식 대사량 E휴식</span>
+            <span class="control-val" id="val-erest">1.5 kcal/min</span>
+          </div>
+          <input type="range" id="sl-erest" min="1.0" max="2.5" step="0.1" value="1.5">
+        </div>
+      </div>
+
+      <div id="panel-rmr" hidden>
+        <div class="control-group">
+          <div class="control-label">
+            <span>작업대사율 RMR = (작업−안정)/기초</span>
+            <span class="control-val" id="val-rmr">3.0 (강작업)</span>
+          </div>
+          <input type="range" id="sl-rmr" min="0.5" max="9.0" step="0.1" value="3.0">
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>기출 빠른 프리셋</span></div>
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-h18">기출 PWC15 (18분)</button>
+          <button type="button" class="chip-btn" id="pre-h20">기출 PWC16 (20분)</button>
+          <button type="button" class="chip-btn" id="pre-r3">기출 RMR=3 (70%)</button>
+          <button type="button" class="chip-btn" id="pre-r7">기출 RMR=7 (10분)</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        Hertig 식은 작업(E작업)과 휴식(E휴식)의 시간 가중평균을 정확히 8시간 상한(PWC/3) 받침점에 맞추는 지렛대 원리입니다!
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        tab: 'hertig', // 'hertig' | 'rmr'
+        pwc: 15.0,
+        etask: 6.5,
+        erest: 1.5,
+        rmr: 3.0,
+        litTerm: null
+      };
+
+      const spRestFrac = new window.IHPhysics.SpringValue(0.30, 85, 13);
+      const spRmr = new window.IHPhysics.SpringValue(3.0, 95, 14);
+
+      function rmrGrade(r) {
+        if (r < 1) return '경작업';
+        if (r < 2) return '중등작업';
+        if (r < 4) return '강작업';
+        if (r < 7) return '중작업';
+        return '격심작업';
+      }
+
+      function computeHertig() {
+        const limit = st.pwc / 3.0;
+        let restFrac = 0;
+        if (st.etask > limit && st.etask > st.erest) {
+          restFrac = Math.min(1, Math.max(0, (limit - st.etask) / (st.erest - st.etask)));
+        }
+        const restMin = restFrac * 60;
+        const workMin = 60 - restMin;
+        const tEnd = Math.pow(10, 3.720 - 0.1949 * st.etask);
+        const o2Lmin = st.etask / 5.0;
+        return { limit, restFrac, restMin, workMin, tEnd, o2Lmin };
+      }
+
+      function computeRmr() {
+        const duty = Math.max(0, Math.min(100, 85 - 5 * st.rmr));
+        const tLimit = Math.pow(10, 3.724 - 3.25 * Math.log10(Math.max(0.2, st.rmr)));
+        return { duty, tLimit, grade: rmrGrade(st.rmr) };
+      }
+
+      function updateUI() {
+        const hRes = computeHertig();
+        const rRes = computeRmr();
+        spRestFrac.setTarget(hRes.restFrac);
+        spRmr.setTarget(st.rmr);
+
+        document.getElementById('tab-hertig').classList.toggle('active', st.tab === 'hertig');
+        document.getElementById('tab-rmr').classList.toggle('active', st.tab === 'rmr');
+        document.getElementById('panel-hertig').hidden = st.tab !== 'hertig';
+        document.getElementById('panel-rmr').hidden = st.tab !== 'rmr';
+
+        document.getElementById('val-pwc').textContent = st.pwc.toFixed(1) + ' kcal/min';
+        document.getElementById('val-pwc3').textContent = hRes.limit.toFixed(2);
+        document.getElementById('val-etask').textContent = st.etask.toFixed(1) + ' kcal/min';
+        document.getElementById('val-o2').textContent = hRes.o2Lmin.toFixed(2);
+        document.getElementById('val-erest').textContent = st.erest.toFixed(1) + ' kcal/min';
+        document.getElementById('val-rmr').textContent = st.rmr.toFixed(1) + ' (' + rRes.grade + ')';
+
+        if (st.tab === 'hertig') {
+          document.getElementById('canvas-title').textContent = '① Hertig PWC/3 시소 저울 & 60분 작업/휴식 배분 띠';
+          document.getElementById('kpi1-label').textContent = '매시간 적정 휴식';
+          document.getElementById('kpi1-val').textContent = hRes.restMin.toFixed(1) + ' 분';
+          document.getElementById('kpi2-label').textContent = '매시간 적정 작업';
+          document.getElementById('kpi2-val').textContent = hRes.workMin.toFixed(1) + ' 분';
+          document.getElementById('insight-note').textContent =
+            st.etask <= hRes.limit
+              ? '작업 대사량(' + st.etask.toFixed(1) + ') ≤ 8시간 상한 PWC/3(' + hRes.limit.toFixed(2) + ')이므로 별도 강제 휴식 없이 지속 가능합니다.'
+              : '8시간 상한 PWC/3 = ' + hRes.limit.toFixed(2) + ' kcal/min → 매시간 ' + hRes.restMin.toFixed(1) + '분 휴식 + ' + hRes.workMin.toFixed(1) + '분 작업 (무휴식 한계 T_end ≈ ' + hRes.tEnd.toFixed(0) + '분, 산소 ' + hRes.o2Lmin.toFixed(2) + ' L/min).';
+        } else {
+          document.getElementById('canvas-title').textContent = '② RMR 실동률(85−5RMR) & 계속작업 한계시간 곡선';
+          document.getElementById('kpi1-label').textContent = '실동률 (85−5RMR)';
+          document.getElementById('kpi1-val').textContent = rRes.duty.toFixed(1) + '%';
+          document.getElementById('kpi2-label').textContent = '계속작업 한계 T';
+          document.getElementById('kpi2-val').textContent =
+            rRes.tLimit >= 60 ? rRes.tLimit.toFixed(0) + ' 분' : rRes.tLimit.toFixed(1) + ' 분';
+          document.getElementById('insight-note').textContent =
+            'RMR = ' + st.rmr.toFixed(1) + ' (' + rRes.grade + '): 실동률 ' + rRes.duty.toFixed(1) + '%, 계속작업 한계 log₁₀T = 3.724 − 3.25 log₁₀(' + st.rmr.toFixed(1) + ') → 약 ' + rRes.tLimit.toFixed(1) + '분!';
+        }
+      }
+
+      let lastTime = performance.now();
+      function frame(now) {
+        const dt = (now - lastTime) / 1000;
+        lastTime = now;
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        const animRestFrac = Math.max(0, Math.min(1, spRestFrac.step(dt)));
+        const animRmr = Math.max(0.5, Math.min(9.0, spRmr.step(dt)));
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        if (st.tab === 'hertig') {
+          drawHertig(ctx, w, h, animRestFrac);
+        } else {
+          drawRmr(ctx, w, h, animRmr);
+        }
+        requestAnimationFrame(frame);
+      }
+
+      function drawHertig(ctx, w, h, animRestFrac) {
+        const r = computeHertig();
+        const padX = 36;
+        const scaleMin = 0.5;
+        const scaleMax = 11.5;
+        const beamY = Math.round(h * 0.44);
+        const spanW = w - padX * 2;
+
+        function mapE(val) {
+          return padX + ((val - scaleMin) / (scaleMax - scaleMin)) * spanW;
+        }
+
+        const xRest = mapE(st.erest);
+        const xLimit = mapE(r.limit);
+        const xTask = mapE(st.etask);
+
+        // Energy scale ruler background
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = st.litTerm === 'pwc3' ? P.accent : P.navy;
+        ctx.fillText('에너지 대사량 시소 균형 (받침점 = 8시간 상한 PWC/3)', padX, 24);
+
+        // Number line ticks
+        const rulerY = beamY + 46;
+        ctx.strokeStyle = P.grid;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(padX, rulerY);
+        ctx.lineTo(padX + spanW, rulerY);
+        ctx.stroke();
+
+        for (let v = 1; v <= 11; v += 2) {
+          const tx = mapE(v);
+          ctx.beginPath();
+          ctx.moveTo(tx, rulerY - 4);
+          ctx.lineTo(tx, rulerY + 4);
+          ctx.stroke();
+          ctx.fillStyle = P.muted;
+          ctx.font = '10px NanumGothic, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(v + ' kcal', tx, rulerY + 16);
+        }
+        ctx.textAlign = 'left';
+
+        // Fulcrum triangle at PWC / 3
+        ctx.beginPath();
+        ctx.moveTo(xLimit, beamY + 4);
+        ctx.lineTo(xLimit - 14, rulerY - 2);
+        ctx.lineTo(xLimit + 14, rulerY - 2);
+        ctx.closePath();
+        ctx.fillStyle = st.litTerm === 'pwc3' ? P.accent : P.navy;
+        ctx.fill();
+
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillStyle = st.litTerm === 'pwc3' ? P.accent : P.navy;
+        ctx.textAlign = 'center';
+        ctx.fillText('PWC/3 = ' + r.limit.toFixed(2), xLimit, rulerY - 20);
+        ctx.textAlign = 'left';
+
+        // Seesaw beam between E_rest and E_task (tilts gently if below limit, balanced if above)
+        const tilt = st.etask <= r.limit ? -0.06 : 0;
+        const leftArm = Math.max(24, xLimit - xRest);
+        const rightArm = Math.max(24, xTask - xLimit);
+
+        ctx.save();
+        ctx.translate(xLimit, beamY);
+        ctx.rotate(tilt);
+
+        // Lever bar
+        ctx.strokeStyle = st.litTerm === 'hertig' ? P.accent : P.navyMid;
+        ctx.lineWidth = 6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-leftArm, 0);
+        ctx.lineTo(rightArm, 0);
+        ctx.stroke();
+
+        // Left block (Rest weight ~ animRestFrac)
+        const restH = 18 + animRestFrac * 40;
+        ctx.fillStyle = P.ok;
+        ctx.fillRect(-leftArm - 22, -restH - 4, 44, restH);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 10px NanumGothic, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('휴식', -leftArm, -restH / 2 - 2);
+        ctx.fillStyle = P.ok;
+        ctx.fillText(st.erest.toFixed(1), -leftArm, -restH - 9);
+
+        // Right block (Work weight ~ 1 - animRestFrac)
+        const workH = 18 + (1 - animRestFrac) * 40;
+        ctx.fillStyle = P.accent;
+        ctx.fillRect(rightArm - 22, -workH - 4, 44, workH);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillText('작업', rightArm, -workH / 2 - 2);
+        ctx.fillStyle = P.accent;
+        ctx.fillText(st.etask.toFixed(1), rightArm, -workH - 9);
+
+        // Lever arm delta labels
+        ctx.fillStyle = P.muted;
+        ctx.font = '10px NanumGothic, sans-serif';
+        if (st.etask > r.limit) {
+          ctx.fillText('Δ=' + (r.limit - st.erest).toFixed(1), -leftArm / 2, 16);
+          ctx.fillText('Δ=' + (st.etask - r.limit).toFixed(1), rightArm / 2, 16);
+        }
+        ctx.restore();
+        ctx.textAlign = 'left';
+
+        // === Bottom: 60-minute Work/Rest Schedule Ribbon ===
+        const barY = Math.round(h * 0.72);
+        const barH = 38;
+        const workW = Math.round((1 - animRestFrac) * spanW);
+        const restW = spanW - workW;
+
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('매 60분 작업/휴식 배분 띠 (산소 1 L ≈ 5 kcal → ' + r.o2Lmin.toFixed(2) + ' L/min)', padX, barY - 10);
+
+        // Work segment
+        ctx.fillStyle = P.navyMid;
+        ctx.fillRect(padX, barY, workW, barH);
+        // Rest segment
+        ctx.fillStyle = P.ok;
+        ctx.fillRect(padX + workW, barY, restW, barH);
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(padX, barY, spanW, barH);
+
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = '#FFFFFF';
+        if (workW > 70) {
+          ctx.fillText('작업 ' + r.workMin.toFixed(1) + '분 (' + ((1 - r.restFrac) * 100).toFixed(0) + '%)', padX + 10, barY + 24);
+        }
+        if (restW > 65) {
+          ctx.fillText('휴식 ' + r.restMin.toFixed(1) + '분', padX + workW + 8, barY + 24);
+        }
+
+        ctx.fillStyle = P.muted;
+        ctx.font = '11px NanumGothic, sans-serif';
+        ctx.fillText(
+          '무휴식 계속작업 한계 log₁₀T_end = 3.720 − 0.1949×' + st.etask.toFixed(1) + ' → 약 ' + r.tEnd.toFixed(0) + '분',
+          padX,
+          barY + barH + 20
+        );
+      }
+
+      function drawRmr(ctx, w, h, animRmr) {
+        const res = computeRmr();
+        const padL = 50;
+        const padR = 24;
+        const spanW = w - padL - padR;
+
+        // Top: Duty cycle bar (85 - 5*RMR)
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = st.litTerm === 'duty' ? P.accent : P.navy;
+        ctx.fillText('실동률(%) = 85 − 5 × RMR  (현재 RMR ' + st.rmr.toFixed(1) + ' → ' + res.duty.toFixed(1) + '%)', padL, 24);
+
+        const stripY = 34;
+        const stripH = 26;
+        const dutyW = (Math.max(0, Math.min(100, 85 - 5 * animRmr)) / 100) * spanW;
+        ctx.fillStyle = P.navyMid;
+        ctx.fillRect(padL, stripY, dutyW, stripH);
+        ctx.fillStyle = P.ok;
+        ctx.fillRect(padL + dutyW, stripY, spanW - dutyW, stripH);
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(padL, stripY, spanW, stripH);
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillText('실동 ' + res.duty.toFixed(0) + '%', padL + 8, stripY + 17);
+        if (spanW - dutyW > 64) {
+          ctx.fillText('여유·휴식 ' + (100 - res.duty).toFixed(0) + '%', padL + dutyW + 8, stripY + 17);
+        }
+
+        // Bottom: Log-decay Endurance Curve log10(T) = 3.724 - 3.25*log10(RMR)
+        const plotTop = 86;
+        const plotBot = h - 34;
+        const plotH = Math.max(110, plotBot - plotTop);
+
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = st.litTerm === 'rmr' ? P.accent : P.navy;
+        ctx.fillText('계속작업 한계시간 곡선: log₁₀T = 3.724 − 3.25 log₁₀(RMR)  [분]', padL, plotTop - 8);
+
+        ctx.fillStyle = P.surface;
+        ctx.fillRect(padL, plotTop, spanW, plotH);
+        ctx.strokeStyle = P.grid;
+        ctx.strokeRect(padL, plotTop, spanW, plotH);
+
+        // Background intensity bands (강 2~4, 중 4~7, 격심 7~9)
+        function mapR(val) {
+          return padL + ((val - 1.0) / 8.0) * spanW;
+        }
+        const maxT = 500;
+        function mapT(tMin) {
+          const clamped = Math.min(maxT, Math.max(0, tMin));
+          return plotBot - (clamped / maxT) * plotH;
+        }
+
+        ctx.fillStyle = 'rgba(43, 106, 143, 0.06)';
+        ctx.fillRect(mapR(2), plotTop, mapR(4) - mapR(2), plotH);
+        ctx.fillStyle = 'rgba(192, 86, 33, 0.07)';
+        ctx.fillRect(mapR(4), plotTop, mapR(7) - mapR(4), plotH);
+        ctx.fillStyle = 'rgba(180, 84, 78, 0.09)';
+        ctx.fillRect(mapR(7), plotTop, mapR(9) - mapR(7), plotH);
+
+        // Y-axis ticks (0, 100, 200, 300, 400, 500 min)
+        [0, 100, 200, 300, 400, 500].forEach(function (tm) {
+          const y = mapT(tm);
+          ctx.strokeStyle = P.grid;
+          ctx.beginPath();
+          ctx.moveTo(padL, y);
+          ctx.lineTo(padL + spanW, y);
+          ctx.stroke();
+          ctx.fillStyle = P.muted;
+          ctx.font = '10px NanumGothic, sans-serif';
+          ctx.textAlign = 'right';
+          ctx.fillText(tm + '분', padL - 6, y + 3);
+        });
+
+        // X-axis ticks (RMR 1..9)
+        ctx.textAlign = 'center';
+        for (let rv = 1; rv <= 9; rv++) {
+          const x = mapR(rv);
+          ctx.fillStyle = P.muted;
+          ctx.fillText(String(rv), x, plotBot + 14);
+        }
+        ctx.fillText('RMR (작업대사율)', padL + spanW / 2, plotBot + 28);
+        ctx.textAlign = 'left';
+
+        // Curve
+        ctx.beginPath();
+        let started = false;
+        for (let i = 0; i <= 120; i++) {
+          const rv = 1.0 + (i / 120) * 8.0;
+          const tm = Math.pow(10, 3.724 - 3.25 * Math.log10(rv));
+          const x = mapR(rv);
+          const y = mapT(tm);
+          if (!started) {
+            ctx.moveTo(x, y);
+            started = true;
+          } else {
+            ctx.lineTo(x, y);
+          }
+        }
+        ctx.strokeStyle = P.accent;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        // Active marker
+        const curR = Math.max(1.0, animRmr);
+        const curT = Math.pow(10, 3.724 - 3.25 * Math.log10(curR));
+        const mx = mapR(curR);
+        const my = mapT(curT);
+
+        ctx.strokeStyle = P.navy;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(mx, plotTop);
+        ctx.lineTo(mx, plotBot);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.beginPath();
+        ctx.arc(mx, my, 6, 0, Math.PI * 2);
+        ctx.fillStyle = P.accent;
+        ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        const tx = mx < padL + spanW * 0.65 ? mx + 10 : mx - 115;
+        ctx.fillText('T ≈ ' + curT.toFixed(1) + '분', tx, Math.max(plotTop + 16, my - 6));
+      }
+
+      document.getElementById('tab-hertig').addEventListener('click', function () { st.tab = 'hertig'; updateUI(); });
+      document.getElementById('tab-rmr').addEventListener('click', function () { st.tab = 'rmr'; updateUI(); });
+
+      document.getElementById('sl-pwc').addEventListener('input', function (e) { st.pwc = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-etask').addEventListener('input', function (e) { st.etask = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-erest').addEventListener('input', function (e) { st.erest = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-rmr').addEventListener('input', function (e) { st.rmr = parseFloat(e.target.value); updateUI(); });
+
+      document.getElementById('pre-h18').addEventListener('click', function () {
+        st.tab = 'hertig'; st.pwc = 15.0; st.etask = 6.5; st.erest = 1.5;
+        document.getElementById('sl-pwc').value = '15.0';
+        document.getElementById('sl-etask').value = '6.5';
+        document.getElementById('sl-erest').value = '1.5';
+        updateUI();
+      });
+      document.getElementById('pre-h20').addEventListener('click', function () {
+        st.tab = 'hertig'; st.pwc = 16.0; st.etask = 7.0; st.erest = 2.0;
+        document.getElementById('sl-pwc').value = '16.0';
+        document.getElementById('sl-etask').value = '7.0';
+        document.getElementById('sl-erest').value = '2.0';
+        updateUI();
+      });
+      document.getElementById('pre-r3').addEventListener('click', function () {
+        st.tab = 'rmr'; st.rmr = 3.0;
+        document.getElementById('sl-rmr').value = '3.0';
+        updateUI();
+      });
+      document.getElementById('pre-r7').addEventListener('click', function () {
+        st.tab = 'rmr'; st.rmr = 7.0;
+        document.getElementById('sl-rmr').value = '7.0';
+        updateUI();
+      });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+        if (term === 'rmr' || term === 'duty') {
+          st.tab = 'rmr';
+          updateUI();
+        } else if (term === 'hertig' || term === 'pwc3') {
+          st.tab = 'hertig';
+          updateUI();
+        }
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

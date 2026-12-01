@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w13 국소작업강도(%MS) · 적정시간 · 회복 심박수 피로판정(Brouha)</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span>작업 종료 후 3분 회복 심박수(Brouha 교정판) &amp; %MS 적정작업시간 곡선</span>
+        <span class="embed-badge">Canvas Fatigue &amp; %MS Lab</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="회복기 심박수 2곡선 비교와 국소작업강도 적정시간 지수 곡선"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="kpi-grid">
+        <div class="kpi-box is-danger" id="kpi-fatigue-box">
+          <div class="kpi-label">Brouha 전신피로 판정</div>
+          <div class="kpi-value" id="kpi-fatigue">심한 피로</div>
+        </div>
+        <div class="kpi-box is-accent">
+          <div class="kpi-label">심박 감소폭 (HR₂−HR₃)</div>
+          <div class="kpi-value" id="kpi-hrdiff">6 bpm</div>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-box" id="kpi-ms-box">
+          <div class="kpi-label">국소작업강도 %MS</div>
+          <div class="kpi-value" id="kpi-ms">20.0%</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">적정작업시간 t</div>
+          <div class="kpi-value" id="kpi-time">863초 (14.4분)</div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>HR₁ (30~60초, 기준 &gt;110)</span>
+          <span class="control-val" id="val-hr1">122 bpm</span>
+        </div>
+        <input type="range" id="sl-hr1" min="85" max="155" step="1" value="122">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>HR₂ (60~90초) · HR₃ (150~180초)</span>
+          <span class="control-val" id="val-hr23">114 → 108 bpm</span>
+        </div>
+        <input type="range" id="sl-hr2" min="75" max="145" step="1" value="114">
+        <input type="range" id="sl-hr3" min="65" max="135" step="1" value="108">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>상자 무게 W · 약한 손 근력 MS</span>
+          <span class="control-val" id="val-wms">18 kg · 45 kp</span>
+        </div>
+        <input type="range" id="sl-w" min="2" max="30" step="1" value="18">
+        <input type="range" id="sl-ms" min="25" max="60" step="5" value="45">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>들기 방식 (양손은 RF = W / 2!)</span></div>
+        <div class="toggle-row">
+          <button type="button" class="chip-btn active" id="hand-two">양손 들기 (÷2)</button>
+          <button type="button" class="chip-btn" id="hand-one">한손 들기 (×1)</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>기출 빠른 프리셋</span></div>
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-fat">심한 피로(122/114/108)</button>
+          <button type="button" class="chip-btn" id="pre-ok">정상 급강하(104/94/76)</button>
+          <button type="button" class="chip-btn" id="pre-q8">기출 8kg 양손(8.9%)</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        Brouha 교정판: HR(30~60초)&gt;110 이고 감소폭 HR(60~90초)−HR(150~180초)&lt;10 이면 심박이 안 내려오므로 심한 전신피로입니다!
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        hr1: 122,
+        hr2: 114,
+        hr3: 108,
+        W: 18,
+        MS: 45,
+        hands: 2,
+        litTerm: null
+      };
+
+      function compute() {
+        const drop = st.hr2 - st.hr3;
+        const severe = st.hr1 > 110 && drop < 10;
+        const rf = st.W / st.hands;
+        const pctMs = (rf / st.MS) * 100;
+        const tSec = 671120 * Math.pow(Math.max(1, pctMs), -2.222);
+        return { drop, severe, rf, pctMs, tSec };
+      }
+
+      function updateUI() {
+        const r = compute();
+        document.getElementById('val-hr1').textContent = st.hr1 + ' bpm';
+        document.getElementById('val-hr23').textContent = st.hr2 + ' → ' + st.hr3 + ' bpm';
+        document.getElementById('val-wms').textContent = st.W + ' kg · ' + st.MS + ' kp';
+
+        const fBox = document.getElementById('kpi-fatigue-box');
+        fBox.classList.remove('is-ok', 'is-accent', 'is-danger');
+        if (r.severe) {
+          fBox.classList.add('is-danger');
+          document.getElementById('kpi-fatigue').textContent = '심한 전신피로';
+        } else if (st.hr1 > 110 || r.drop < 10) {
+          fBox.classList.add('is-accent');
+          document.getElementById('kpi-fatigue').textContent = '경계·주의';
+        } else {
+          fBox.classList.add('is-ok');
+          document.getElementById('kpi-fatigue').textContent = '정상 회복';
+        }
+        document.getElementById('kpi-hrdiff').textContent = r.drop + ' bpm';
+
+        const msBox = document.getElementById('kpi-ms-box');
+        msBox.classList.remove('is-ok', 'is-accent', 'is-danger');
+        if (r.pctMs < 10) msBox.classList.add('is-ok');
+        else if (r.pctMs < 25) msBox.classList.add('is-accent');
+        else msBox.classList.add('is-danger');
+        document.getElementById('kpi-ms').textContent = r.pctMs.toFixed(1) + '%';
+
+        document.getElementById('kpi-time').textContent =
+          r.tSec >= 60
+            ? Math.round(r.tSec) + '초 (' + (r.tSec / 60).toFixed(1) + '분)'
+            : r.tSec.toFixed(1) + '초';
+
+        document.getElementById('hand-two').classList.toggle('active', st.hands === 2);
+        document.getElementById('hand-one').classList.toggle('active', st.hands === 1);
+
+        document.getElementById('insight-note').textContent =
+          (r.severe
+            ? '심한 전신피로 판정! HR₁(' + st.hr1 + ')>110 이고 HR₂−HR₃ = ' + r.drop + ' < 10 (회복 정체). '
+            : '정상/주의: HR₁=' + st.hr1 + ', 감소폭 HR₂−HR₃ = ' + r.drop + ' bpm. ') +
+          '국소 강도: RF=' + r.rf.toFixed(1) + ' kp → %MS=' + r.pctMs.toFixed(1) + '%' +
+          (r.pctMs < 10 ? ' (<10% 국소피로 없음).' : '.');
+      }
+
+      function frame() {
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        const r = compute();
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        const padL = 48;
+        const padR = 22;
+        const plotW = Math.max(180, w - padL - padR);
+
+        // === TOP 54%: 3-Minute Recovery Heart Rate Comparison ===
+        const topY = 26;
+        const topH = Math.max(125, Math.round(h * 0.45));
+        const topBot = topY + topH;
+
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = (st.litTerm === 'hr1' || st.litTerm === 'hrdiff') ? P.accent : P.navy;
+        ctx.fillText('① 회복 심박수 곡선 비교: 정상 급강하 vs 피로 정체 (0~180초)', padL, 17);
+
+        ctx.fillStyle = P.surface;
+        ctx.fillRect(padL, topY, plotW, topH);
+        ctx.strokeStyle = P.grid;
+        ctx.strokeRect(padL, topY, plotW, topH);
+
+        function mapSec(s) { return padL + (s / 180) * plotW; }
+        function mapHr(bpm) {
+          const minH = 60, maxH = 160;
+          return topBot - ((Math.max(minH, Math.min(maxH, bpm)) - minH) / (maxH - minH)) * topH;
+        }
+
+        // Shaded 3 Brouha sampling windows: 30-60, 60-90, 150-180s
+        const windows = [
+          { a: 30, b: 60, label: 'HR₁(30~60)' },
+          { a: 60, b: 90, label: 'HR₂(60~90)' },
+          { a: 150, b: 180, label: 'HR₃(150~180)' }
+        ];
+        windows.forEach(function (win, idx) {
+          const x1 = mapSec(win.a);
+          const x2 = mapSec(win.b);
+          ctx.fillStyle = idx === 0 ? 'rgba(43, 106, 143, 0.10)' : 'rgba(192, 86, 33, 0.09)';
+          ctx.fillRect(x1, topY, x2 - x1, topH);
+          ctx.fillStyle = P.muted;
+          ctx.font = '9px NanumGothic, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(win.label, (x1 + x2) / 2, topBot + 12);
+        });
+        ctx.textAlign = 'left';
+
+        // Y grid & 110 bpm danger threshold
+        [70, 90, 110, 130, 150].forEach(function (bpm) {
+          const y = mapHr(bpm);
+          ctx.beginPath();
+          ctx.moveTo(padL, y);
+          ctx.lineTo(padL + plotW, y);
+          ctx.strokeStyle = bpm === 110 ? P.danger : P.grid;
+          ctx.lineWidth = bpm === 110 ? 1.6 : 1;
+          ctx.setLineDash(bpm === 110 ? [5, 4] : []);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = bpm === 110 ? P.danger : P.muted;
+          ctx.font = bpm === 110 ? 'bold 10px NanumGothic, sans-serif' : '10px NanumGothic, sans-serif';
+          ctx.textAlign = 'right';
+          ctx.fillText(String(bpm), padL - 6, y + 3);
+        });
+        ctx.textAlign = 'left';
+
+        // Reference normal recovery curve (green dashed: 118 -> 104 -> 94 -> 76)
+        const refPts = [
+          { s: 0, v: 118 },
+          { s: 45, v: 104 },
+          { s: 75, v: 94 },
+          { s: 120, v: 83 },
+          { s: 165, v: 76 },
+          { s: 180, v: 74 }
+        ];
+        ctx.beginPath();
+        refPts.forEach(function (pt, idx) {
+          const x = mapSec(pt.s), y = mapHr(pt.v);
+          if (idx === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.strokeStyle = P.ok;
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([6, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = P.ok;
+        ctx.font = 'bold 10px NanumGothic, sans-serif';
+        ctx.fillText('정상 급강하 (감소 18≥10)', mapSec(92), mapHr(80));
+
+        // User/interactive curve
+        const uPts = [
+          { s: 0, v: Math.min(158, st.hr1 + 10) },
+          { s: 45, v: st.hr1 },
+          { s: 75, v: st.hr2 },
+          { s: 120, v: (st.hr2 + st.hr3) / 2 },
+          { s: 165, v: st.hr3 },
+          { s: 180, v: Math.max(60, st.hr3 - 2) }
+        ];
+        ctx.beginPath();
+        uPts.forEach(function (pt, idx) {
+          const x = mapSec(pt.s), y = mapHr(pt.v);
+          if (idx === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.strokeStyle = r.severe ? P.danger : P.accent;
+        ctx.lineWidth = 3.2;
+        ctx.stroke();
+
+        // Highlight dots at HR1, HR2, HR3
+        [
+          { s: 45, v: st.hr1, tag: 'HR₁=' + st.hr1 },
+          { s: 75, v: st.hr2, tag: 'HR₂=' + st.hr2 },
+          { s: 165, v: st.hr3, tag: 'HR₃=' + st.hr3 }
+        ].forEach(function (pt) {
+          const x = mapSec(pt.s), y = mapHr(pt.v);
+          ctx.beginPath();
+          ctx.arc(x, y, 5, 0, Math.PI * 2);
+          ctx.fillStyle = r.severe ? P.danger : P.accent;
+          ctx.fill();
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+          ctx.fillStyle = P.navy;
+          ctx.font = 'bold 10px NanumGothic, sans-serif';
+          ctx.fillText(pt.tag, x - 18, y - 9);
+        });
+
+        // Delta bracket between HR2 and HR3
+        const xBr = mapSec(132);
+        const y2 = mapHr(st.hr2);
+        const y3 = mapHr(st.hr3);
+        ctx.strokeStyle = r.drop < 10 ? P.danger : P.ok;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(xBr, y2);
+        ctx.lineTo(xBr, y3);
+        ctx.stroke();
+        ctx.fillStyle = r.drop < 10 ? P.danger : P.ok;
+        ctx.font = 'bold 10px NanumGothic, sans-serif';
+        ctx.fillText('Δ=' + r.drop + (r.drop < 10 ? ' (<10 피로!)' : ' (≥10 양호)'), xBr - 28, (y2 + y3) / 2 - 4);
+
+        // === BOTTOM 42%: %MS Exponential Endurance Curve ===
+        const botTop = topBot + 34;
+        const botBot = h - 22;
+        const botH = Math.max(85, botBot - botTop);
+
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = (st.litTerm === 'ms' || st.litTerm === 'time' || st.litTerm === 'rf') ? P.accent : P.navy;
+        ctx.fillText('② 국소작업강도 %MS 적정작업시간: t(초) = 671,120 × %MS^(−2.222)', padL, botTop - 8);
+
+        ctx.fillStyle = P.surface;
+        ctx.fillRect(padL, botTop, plotW, botH);
+        ctx.strokeStyle = P.grid;
+        ctx.strokeRect(padL, botTop, plotW, botH);
+
+        function mapMs(pct) { return padL + ((pct - 5) / 55) * plotW; }
+        const maxMin = 60;
+        function mapMin(m) {
+          return botBot - (Math.min(maxMin, Math.max(0, m)) / maxMin) * botH;
+        }
+
+        // Green < 10% fatigue-free zone
+        ctx.fillStyle = 'rgba(30, 107, 82, 0.14)';
+        ctx.fillRect(padL, botTop, mapMs(10) - padL, botH);
+
+        // Y-axis ticks (0, 20, 40, 60 min)
+        [0, 20, 40, 60].forEach(function (mm) {
+          const y = mapMin(mm);
+          ctx.strokeStyle = P.grid;
+          ctx.beginPath();
+          ctx.moveTo(padL, y);
+          ctx.lineTo(padL + plotW, y);
+          ctx.stroke();
+          ctx.fillStyle = P.muted;
+          ctx.font = '10px NanumGothic, sans-serif';
+          ctx.textAlign = 'right';
+          ctx.fillText(mm + '분', padL - 6, y + 3);
+        });
+
+        // X-axis ticks (10, 20, 30, 40, 50, 60%)
+        ctx.textAlign = 'center';
+        [10, 20, 30, 40, 50, 60].forEach(function (pct) {
+          ctx.fillStyle = P.muted;
+          ctx.fillText(pct + '%', mapMs(pct), botBot + 13);
+        });
+        ctx.textAlign = 'left';
+
+        // Curve
+        ctx.beginPath();
+        for (let i = 0; i <= 110; i++) {
+          const pct = 5 + (i / 110) * 55;
+          const mins = (671120 * Math.pow(pct, -2.222)) / 60;
+          const x = mapMs(pct);
+          const y = mapMin(mins);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = P.navyMid;
+        ctx.lineWidth = 2.8;
+        ctx.stroke();
+
+        // Active %MS point
+        const clampedMs = Math.max(5, Math.min(60, r.pctMs));
+        const curMins = r.tSec / 60;
+        const mx = mapMs(clampedMs);
+        const my = mapMin(curMins);
+
+        ctx.beginPath();
+        ctx.arc(mx, my, 6, 0, Math.PI * 2);
+        ctx.fillStyle = P.accent;
+        ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        const lx = mx < padL + plotW * 0.62 ? mx + 10 : mx - 132;
+        ctx.fillText(
+          '%MS=' + r.pctMs.toFixed(1) + '% → ' + (curMins >= 1 ? curMins.toFixed(1) + '분' : r.tSec.toFixed(0) + '초'),
+          lx,
+          Math.max(botTop + 16, Math.min(botBot - 8, my - 4))
+        );
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('sl-hr1').addEventListener('input', function (e) { st.hr1 = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-hr2').addEventListener('input', function (e) { st.hr2 = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-hr3').addEventListener('input', function (e) { st.hr3 = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-w').addEventListener('input', function (e) { st.W = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-ms').addEventListener('input', function (e) { st.MS = parseInt(e.target.value, 10); updateUI(); });
+
+      document.getElementById('hand-two').addEventListener('click', function () { st.hands = 2; updateUI(); });
+      document.getElementById('hand-one').addEventListener('click', function () { st.hands = 1; updateUI(); });
+
+      function setAll(h1, h2, h3, w, ms, hands) {
+        st.hr1 = h1; st.hr2 = h2; st.hr3 = h3; st.W = w; st.MS = ms; st.hands = hands;
+        document.getElementById('sl-hr1').value = String(h1);
+        document.getElementById('sl-hr2').value = String(h2);
+        document.getElementById('sl-hr3').value = String(h3);
+        document.getElementById('sl-w').value = String(w);
+        document.getElementById('sl-ms').value = String(ms);
+        updateUI();
+      }
+
+      document.getElementById('pre-fat').addEventListener('click', function () { setAll(122, 114, 108, 18, 45, 2); });
+      document.getElementById('pre-ok').addEventListener('click', function () { setAll(104, 94, 76, 10, 50, 2); });
+      document.getElementById('pre-q8').addEventListener('click', function () { setAll(108, 96, 80, 8, 45, 2); });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

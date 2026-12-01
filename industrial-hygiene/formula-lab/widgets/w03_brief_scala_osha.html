@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w03 연장근무 보정 (Brief &amp; Scala vs OSHA)</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span>24시간 노출·회복 띠 &amp; Brief &amp; Scala 이중 보정 vs OSHA 단순 보정</span>
+        <span class="embed-badge">24h Dual-Correction Lab</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="Brief and Scala 대 OSHA 연장근무 보정 비교 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="kpi-grid">
+        <div class="kpi-box is-accent" id="kpi-bs-box">
+          <div class="kpi-label">Brief &amp; Scala 보정 TLV</div>
+          <div class="kpi-value" id="kpi-bs">140.0 ppm</div>
+        </div>
+        <div class="kpi-box" id="kpi-osha-box">
+          <div class="kpi-label">OSHA 보정 TLV (8/h)</div>
+          <div class="kpi-value" id="kpi-osha">160.0 ppm</div>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-box">
+          <div class="kpi-label">RF (B&amp;S vs OSHA)</div>
+          <div class="kpi-value" id="kpi-rf">0.700 / 0.800</div>
+        </div>
+        <div class="kpi-box is-danger">
+          <div class="kpi-label">두 보정치 차이 (ΔTLV)</div>
+          <div class="kpi-value" id="kpi-diff">20.00 ppm</div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>1일 작업시간 (h) · 회복시간 (24 − h)</span>
+          <span class="control-val" id="val-h">10.0 h · 회복 14.0 h</span>
+        </div>
+        <input type="range" id="sl-h" min="8" max="16" step="0.5" value="10">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>8시간 기준 TLV-TWA</span>
+          <span class="control-val" id="val-tlv">200 ppm</span>
+        </div>
+        <input type="range" id="sl-tlv" min="20" max="300" step="10" value="200">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>기출 대표 프리셋</span></div>
+        <div class="preset-row">
+          <button type="button" class="chip-btn accent" id="pre-9h">9h 기출 (200 ppm)</button>
+          <button type="button" class="chip-btn" id="pre-10h">10h (50 ppm TCE)</button>
+          <button type="button" class="chip-btn" id="pre-12h">12h (100 ppm)</button>
+          <button type="button" class="chip-btn" id="pre-8h">8h 기준 (보정 없음)</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        작업시간이 8h→10h로 2시간 늘면 회복시간도 16h→14h로 2시간 깎입니다. Brief &amp; Scala는 (8/10)×(14/16)=0.70으로 이중 보정합니다.
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        h: 10.0,
+        tlv: 200,
+        litTerm: null
+      };
+
+      const hSpring = new window.IHPhysics.SpringValue(10.0, 90, 14);
+      const tlvSpring = new window.IHPhysics.SpringValue(200, 90, 14);
+
+      function calc(hVal, tlvVal) {
+        const rec = 24 - hVal;
+        const rfWork = 8 / hVal;
+        const rfRec = rec / 16;
+        const rfBS = rfWork * rfRec;
+        const rfOSHA = rfWork;
+        const tlvBS = tlvVal * rfBS;
+        const tlvOSHA = tlvVal * rfOSHA;
+        const diff = tlvOSHA - tlvBS;
+        return { rec, rfWork, rfRec, rfBS, rfOSHA, tlvBS, tlvOSHA, diff };
+      }
+
+      function updateUI() {
+        const m = calc(st.h, st.tlv);
+        hSpring.setTarget(st.h);
+        tlvSpring.setTarget(st.tlv);
+
+        document.getElementById('val-h').textContent =
+          st.h.toFixed(1) + ' h · 회복 ' + m.rec.toFixed(1) + ' h';
+        document.getElementById('val-tlv').textContent = st.tlv + ' ppm';
+        document.getElementById('kpi-bs').textContent = m.tlvBS.toFixed(2) + ' ppm';
+        document.getElementById('kpi-osha').textContent = m.tlvOSHA.toFixed(2) + ' ppm';
+        document.getElementById('kpi-rf').textContent =
+          m.rfBS.toFixed(3) + ' / ' + m.rfOSHA.toFixed(3);
+        document.getElementById('kpi-diff').textContent = m.diff.toFixed(2) + ' ppm';
+
+        const note = document.getElementById('insight-note');
+        if (st.h <= 8.01) {
+          note.textContent =
+            '표준 8시간 근무(회복 16시간)에서는 8/8 = 1, 16/16 = 1이므로 Brief & Scala와 OSHA 모두 원래 TLV(' + st.tlv + ' ppm)와 같습니다.';
+        } else {
+          const cutHr = (st.h - 8).toFixed(1);
+          note.textContent =
+            '노출이 +' + cutHr + 'h 늘어나며 회복시간도 −' + cutHr + 'h 깎였습니다. ' +
+            'OSHA는 (8/' + st.h.toFixed(1) + ')=' + m.rfOSHA.toFixed(3) + '만 곱하지만, ' +
+            'Brief & Scala는 회복비 (' + m.rec.toFixed(1) + '/16)=' + m.rfRec.toFixed(3) +
+            '을 추가 곱해 ' + m.diff.toFixed(2) + ' ppm 더 엄격합니다.';
+        }
+      }
+
+      function drawRoundedRect(ctx, x, y, w, h, r) {
+        const rr = Math.min(r, w / 2, h / 2);
+        ctx.beginPath();
+        ctx.moveTo(x + rr, y);
+        ctx.arcTo(x + w, y, x + w, y + h, rr);
+        ctx.arcTo(x + w, y + h, x, y + h, rr);
+        ctx.arcTo(x, y + h, x, y, rr);
+        ctx.arcTo(x, y, x + w, y, rr);
+        ctx.closePath();
+      }
+
+      let lastTime = performance.now();
+      function frame(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+
+        const curH = Math.max(8, Math.min(16, hSpring.step(dt)));
+        const curTlv = Math.max(20, Math.min(300, tlvSpring.step(dt)));
+        const m = calc(curH, curTlv);
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        const padL = 24;
+        const padR = 24;
+        const barW = w - padL - padR;
+
+        // === TOP SECTION: 24-hour reference vs extended strip ===
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('① 24시간 하루 띠 비교 (노출 증가 = 회복 감소의 이중 타격)', padL, 24);
+
+        const yRef = 38;
+        const stripH = 30;
+        const refWorkW = barW * (8 / 24);
+        const refRecW = barW * (16 / 24);
+
+        // Reference 8h / 16h
+        ctx.fillStyle = 'rgba(43, 106, 143, 0.25)';
+        drawRoundedRect(ctx, padL, yRef, refWorkW, stripH, 4);
+        ctx.fill();
+        ctx.strokeStyle = P.navyMid;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        ctx.fillStyle = 'rgba(30, 107, 82, 0.16)';
+        drawRoundedRect(ctx, padL + refWorkW, yRef, refRecW, stripH, 4);
+        ctx.fill();
+        ctx.strokeStyle = P.ok;
+        ctx.stroke();
+
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('기준 노출 8h', padL + 8, yRef + 19);
+        ctx.fillStyle = P.ok;
+        ctx.fillText('기준 회복 16h (체내 배설·회복)', padL + refWorkW + 10, yRef + 19);
+
+        // Extended h / (24 - h)
+        const yExt = yRef + stripH + 14;
+        const extWorkW = barW * (curH / 24);
+        const extRecW = barW * ((24 - curH) / 24);
+        const litWork = st.litTerm === 'work_ratio' || st.litTerm === 'rf_osha';
+        const litRec = st.litTerm === 'rec_ratio' || st.litTerm === 'rf_bs';
+
+        ctx.fillStyle = litWork ? P.accent : P.navyMid;
+        drawRoundedRect(ctx, padL, yExt, extWorkW, stripH + 4, 4);
+        ctx.fill();
+
+        // Highlight overtime slice (8 -> h)
+        if (extWorkW > refWorkW + 1) {
+          ctx.fillStyle = litWork || litRec ? '#D9642B' : P.accent;
+          ctx.fillRect(padL + refWorkW, yExt, extWorkW - refWorkW, stripH + 4);
+        }
+
+        ctx.fillStyle = litRec ? 'rgba(30, 107, 82, 0.55)' : 'rgba(30, 107, 82, 0.28)';
+        drawRoundedRect(ctx, padL + extWorkW, yExt, extRecW, stripH + 4, 4);
+        ctx.fill();
+        ctx.strokeStyle = litRec ? P.accent : P.ok;
+        ctx.lineWidth = litRec ? 2.4 : 1.4;
+        ctx.stroke();
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillText('연장 노출 ' + curH.toFixed(1) + 'h', padL + 8, yExt + 21);
+        if (extWorkW - refWorkW > 42) {
+          ctx.fillText('+' + (curH - 8).toFixed(1) + 'h', padL + refWorkW + 6, yExt + 21);
+        }
+        ctx.fillStyle = P.ok;
+        if (extRecW > 70) {
+          ctx.fillText('남은 회복 ' + m.rec.toFixed(1) + 'h', padL + extWorkW + 8, yExt + 21);
+        }
+
+        // Hour ticks (0, 8, 12, 16, 24)
+        const tickY = yExt + stripH + 18;
+        ctx.font = '10px NanumGothic, sans-serif';
+        ctx.fillStyle = P.muted;
+        [0, 4, 8, 12, 16, 20, 24].forEach(function (hr) {
+          const tx = padL + barW * (hr / 24);
+          ctx.strokeStyle = P.grid;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(tx, yRef);
+          ctx.lineTo(tx, yExt + stripH + 6);
+          ctx.stroke();
+          ctx.fillText(hr + 'h', tx - (hr === 24 ? 14 : 6), tickY);
+        });
+
+        // === BOTTOM SECTION: TLV Comparison Bars ===
+        const compTop = tickY + 22;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('② 보정된 허용농도 비교 (8시간 기준 TLV = ' + curTlv.toFixed(0) + ' ppm)', padL, compTop);
+
+        const labelW = 112;
+        const chartX = padL + labelW;
+        const chartW = Math.max(120, w - chartX - padR - 56);
+        const rows = [
+          { label: '원래 TLV (8h)', val: curTlv, rf: 1.0, col: P.navy4, lit: false },
+          { label: 'OSHA (8/h)', val: m.tlvOSHA, rf: m.rfOSHA, col: P.navyMid, lit: st.litTerm === 'rf_osha' || st.litTerm === 'work_ratio' },
+          { label: 'Brief & Scala', val: m.tlvBS, rf: m.rfBS, col: P.accent, lit: st.litTerm === 'rf_bs' || st.litTerm === 'rec_ratio' }
+        ];
+
+        const rowH = Math.min(34, Math.max(24, (h - compTop - 46) / 3.4));
+        const gap = 10;
+
+        rows.forEach(function (row, idx) {
+          const ry = compTop + 14 + idx * (rowH + gap);
+          const bw = Math.max(4, chartW * row.rf);
+
+          ctx.font = 'bold 11px NanumGothic, sans-serif';
+          ctx.fillStyle = row.lit ? P.accent : P.navy;
+          ctx.fillText(row.label, padL, ry + rowH * 0.64);
+
+          // Track background
+          ctx.fillStyle = P.tint;
+          drawRoundedRect(ctx, chartX, ry, chartW, rowH, 5);
+          ctx.fill();
+
+          // Filled bar
+          ctx.fillStyle = row.col;
+          drawRoundedRect(ctx, chartX, ry, bw, rowH, 5);
+          ctx.fill();
+
+          if (row.lit) {
+            ctx.strokeStyle = P.navy;
+            ctx.lineWidth = 2.2;
+            ctx.stroke();
+          }
+
+          // Value label
+          ctx.fillStyle = P.ink;
+          ctx.font = 'bold 11px NanumGothic, sans-serif';
+          ctx.fillText(row.val.toFixed(1) + ' ppm (' + Math.round(row.rf * 100) + '%)', chartX + bw + 8, ry + rowH * 0.64);
+        });
+
+        // Difference bracket between OSHA and Brief & Scala
+        const yOsha = compTop + 14 + 1 * (rowH + gap);
+        const yBS = compTop + 14 + 2 * (rowH + gap);
+        const xOsha = chartX + chartW * m.rfOSHA;
+        const xBS = chartX + chartW * m.rfBS;
+
+        if (xOsha - xBS > 6) {
+          ctx.fillStyle = 'rgba(180, 84, 78, 0.22)';
+          ctx.fillRect(xBS, yBS, xOsha - xBS, rowH);
+          ctx.strokeStyle = P.danger;
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.moveTo(xOsha, yOsha + rowH);
+          ctx.lineTo(xOsha, yBS + rowH);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.fillStyle = P.danger;
+          ctx.font = 'bold 11px NanumGothic, sans-serif';
+          ctx.fillText('회복시간 감축분 Δ = ' + m.diff.toFixed(2) + ' ppm', padL, h - 10);
+        } else {
+          ctx.fillStyle = P.muted;
+          ctx.font = '11px NanumGothic, sans-serif';
+          ctx.fillText('작업시간을 8시간 초과로 늘려 이중 보정 효과를 확인하세요.', padL, h - 10);
+        }
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('sl-h').addEventListener('input', function (e) {
+        st.h = parseFloat(e.target.value);
+        updateUI();
+      });
+      document.getElementById('sl-tlv').addEventListener('input', function (e) {
+        st.tlv = parseFloat(e.target.value);
+        updateUI();
+      });
+
+      function setPreset(hVal, tlvVal) {
+        st.h = hVal;
+        st.tlv = tlvVal;
+        document.getElementById('sl-h').value = String(hVal);
+        document.getElementById('sl-tlv').value = String(tlvVal);
+        updateUI();
+      }
+
+      document.getElementById('pre-9h').addEventListener('click', function () { setPreset(9.0, 200); });
+      document.getElementById('pre-10h').addEventListener('click', function () { setPreset(10.0, 50); });
+      document.getElementById('pre-12h').addEventListener('click', function () { setPreset(12.0, 100); });
+      document.getElementById('pre-8h').addEventListener('click', function () { setPreset(8.0, 200); });
+
+      window.IHPhysics.listenHighlightTerm(function (term) { st.litTerm = term; });
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

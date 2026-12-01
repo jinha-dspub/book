@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w01 도수율 · 강도율 · 연천인율 3가지 자 비교 실험실</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span>3가지 재해 척도 비교 자: 건수(도수율) vs 재해자수(연천인율) vs 손실일수(강도율)</span>
+        <span class="embed-badge">Canvas Ruler Lab</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="도수율 강도율 연천인율 비교 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="kpi-grid">
+        <div class="kpi-box" id="box-fr">
+          <div class="kpi-label">도수율 FR (건수 · ×10⁶)</div>
+          <div class="kpi-value" id="kpi-fr">2.50</div>
+        </div>
+        <div class="kpi-box is-accent" id="box-ir">
+          <div class="kpi-label">연천인율 (재해자 · ×10³)</div>
+          <div class="kpi-value" id="kpi-ir">8.00</div>
+        </div>
+        <div class="kpi-box" id="box-sr">
+          <div class="kpi-label">강도율 SR (손실일 · ×10³)</div>
+          <div class="kpi-value" id="kpi-sr">0.025</div>
+        </div>
+        <div class="kpi-box is-ok" id="box-fsi">
+          <div class="kpi-label">종합재해지수 √(FR×SR)</div>
+          <div class="kpi-value" id="kpi-fsi">0.250</div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>상시근로자수 N</span>
+          <span class="control-val" id="v-workers">1,000 명</span>
+        </div>
+        <input type="range" id="sl-workers" min="100" max="5000" step="100" value="1000">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>1인 연간 근로시간 H</span>
+          <span class="control-val" id="v-hours">2,400 h/년</span>
+        </div>
+        <input type="range" id="sl-hours" min="1800" max="3000" step="100" value="2400">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>재해 발생건수 vs 재해자수</span>
+          <span class="control-val" id="v-cases">6 건 · 8 명</span>
+        </div>
+        <input type="range" id="sl-cases" min="1" max="60" step="1" value="6">
+        <input type="range" id="sl-victims" min="1" max="80" step="1" value="8">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>휴업일수 (×300/365 환산)</span>
+          <span class="control-val" id="v-leave">73 일 → 손실 60.0 일</span>
+        </div>
+        <input type="range" id="sl-leave" min="0" max="730" step="1" value="73">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>사망 재해 & 기출 프리셋</span></div>
+        <div class="preset-row">
+          <button type="button" class="chip-btn accent" id="btn-death">사망 1명 (+7,500일) OFF</button>
+          <button type="button" class="chip-btn" id="pre-2019">기사19: 6건·8명</button>
+          <button type="button" class="chip-btn" id="pre-2020">기사20: 5천명·250명</button>
+          <button type="button" class="chip-btn" id="pre-rule24">1건=1명 (2.4배 확인)</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        같은 사고에서 재해자가 여러 명 발생하면 도수율(건수)은 그대로지만 연천인율(재해자수)은 커집니다!
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        workers: 1000,
+        hours: 2400,
+        cases: 6,
+        victims: 8,
+        leaveDays: 73,
+        hasDeath: false,
+        litTerm: null
+      };
+
+      const spFR = new window.IHPhysics.SpringValue(2.5, 70, 11);
+      const spIR = new window.IHPhysics.SpringValue(8.0, 70, 11);
+      const spSR = new window.IHPhysics.SpringValue(0.025, 70, 11);
+
+      function compute() {
+        const totalHours = st.workers * st.hours;
+        const leaveLoss = st.leaveDays * (300 / 365);
+        const deathLoss = st.hasDeath ? 7500 : 0;
+        const totalLoss = leaveLoss + deathLoss;
+        const fr = (st.cases / totalHours) * 1e6;
+        const sr = (totalLoss / totalHours) * 1e3;
+        const ir = (st.victims / st.workers) * 1e3;
+        const approxIR = 2.4 * fr;
+        const fsi = Math.sqrt(fr * sr);
+        return { totalHours, leaveLoss, deathLoss, totalLoss, fr, sr, ir, approxIR, fsi };
+      }
+
+      function updateUI() {
+        if (st.victims < st.cases) {
+          st.victims = st.cases;
+          document.getElementById('sl-victims').value = String(st.victims);
+        }
+        const m = compute();
+        spFR.setTarget(m.fr);
+        spIR.setTarget(m.ir);
+        spSR.setTarget(m.sr);
+
+        document.getElementById('v-workers').textContent = st.workers.toLocaleString() + ' 명';
+        document.getElementById('v-hours').textContent = st.hours.toLocaleString() + ' h/년';
+        document.getElementById('v-cases').textContent = st.cases + ' 건 · ' + st.victims + ' 명';
+        document.getElementById('v-leave').textContent =
+          st.leaveDays + ' 일 → 손실 ' + m.totalLoss.toFixed(1) + ' 일';
+
+        document.getElementById('kpi-fr').textContent = m.fr.toFixed(2);
+        document.getElementById('kpi-ir').textContent = m.ir.toFixed(2);
+        document.getElementById('kpi-sr').textContent = m.sr >= 1 ? m.sr.toFixed(2) : m.sr.toFixed(3);
+        document.getElementById('kpi-fsi').textContent = m.fsi >= 1 ? m.fsi.toFixed(2) : m.fsi.toFixed(3);
+
+        const dBtn = document.getElementById('btn-death');
+        dBtn.classList.toggle('active', st.hasDeath);
+        dBtn.textContent = st.hasDeath ? '사망 1명 (+7,500일) ON' : '사망 1명 (+7,500일) OFF';
+
+        const srBox = document.getElementById('box-sr');
+        srBox.classList.toggle('is-danger', st.hasDeath);
+
+        const note = document.getElementById('insight-note');
+        if (st.hasDeath) {
+          note.textContent =
+            '사망 1명(+7,500일)이 추가되자 도수율은 그대로(' + m.fr.toFixed(2) + ')지만 강도율이 ' + m.sr.toFixed(2) + '로 급등하고 종합재해지수(FSI)도 ' + m.fsi.toFixed(2) + '로 뛰어오릅니다!';
+        } else if (st.victims > st.cases) {
+          note.textContent =
+            '재해 ' + st.cases + '건에서 재해자 ' + st.victims + '명 발생! 도수율(' + m.fr.toFixed(2) + ')은 건수 기준, 연천인율(' + m.ir.toFixed(2) + ')은 재해자 기준이라 2.4×FR(' + m.approxIR.toFixed(2) + ')보다 큽니다.';
+        } else if (st.hours === 2400) {
+          note.textContent =
+            '1인 연 2,400시간 & 1건=1명 조건이므로 연천인율(' + m.ir.toFixed(2) + ') = 정확히 2.4 × 도수율(' + m.fr.toFixed(2) + ')이 성립합니다!';
+        } else {
+          note.textContent =
+            '연근로시간이 ' + st.hours + 'h/년(≠2,400h)이므로 연천인율/도수율 비는 ' + (m.ir / Math.max(m.fr, 1e-6)).toFixed(2) + '배(= H/1000)가 됩니다.';
+        }
+      }
+
+      function drawRuler(ctx, x, y, w, h, label, value, maxVal, color, unitText, lit, extraMarker) {
+        ctx.save();
+        ctx.fillStyle = lit ? P.accentSoft : P.surface;
+        ctx.strokeStyle = lit ? P.accent : P.grid;
+        ctx.lineWidth = lit ? 2.2 : 1.2;
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, 8);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = lit ? P.accent : P.navy;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText(label, x + 12, y + 18);
+
+        ctx.fillStyle = P.muted;
+        ctx.font = '11px NanumGothic, sans-serif';
+        ctx.textAlign = 'right';
+        ctx.fillText(unitText, x + w - 12, y + 18);
+        ctx.textAlign = 'left';
+
+        const barX = x + 12;
+        const barY = y + 28;
+        const barW = w - 24;
+        const barH = 16;
+
+        ctx.fillStyle = P.tint;
+        ctx.fillRect(barX, barY, barW, barH);
+
+        // Ticks
+        ctx.strokeStyle = P.grid;
+        ctx.lineWidth = 1;
+        for (let i = 0; i <= 10; i++) {
+          const tx = barX + (barW * i) / 10;
+          ctx.beginPath();
+          ctx.moveTo(tx, barY + barH);
+          ctx.lineTo(tx, barY + barH + (i % 5 === 0 ? 6 : 3));
+          ctx.stroke();
+        }
+
+        const ratio = Math.max(0, Math.min(1, value / maxVal));
+        ctx.fillStyle = color;
+        ctx.fillRect(barX, barY, barW * ratio, barH);
+
+        if (extraMarker && extraMarker.val <= maxVal) {
+          const mx = barX + barW * Math.max(0, Math.min(1, extraMarker.val / maxVal));
+          ctx.strokeStyle = P.navy;
+          ctx.lineWidth = 2;
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath();
+          ctx.moveTo(mx, barY - 3);
+          ctx.lineTo(mx, barY + barH + 5);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = P.navy;
+          ctx.font = 'bold 10px NanumGothic, sans-serif';
+          ctx.fillText(extraMarker.text, Math.min(barX + barW - 88, Math.max(barX, mx - 24)), barY + barH + 15);
+        }
+
+        ctx.fillStyle = P.ink;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillText('0', barX, barY + barH + 15);
+        ctx.textAlign = 'right';
+        ctx.fillText(maxVal + '+', barX + barW, barY + barH + 15);
+        ctx.textAlign = 'left';
+        ctx.restore();
+      }
+
+      let lastTime = performance.now();
+      function frame(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        const m = compute();
+        const vFR = Math.max(0, spFR.step(dt));
+        const vIR = Math.max(0, spIR.step(dt));
+        const vSR = Math.max(0, spSR.step(dt));
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        const pad = 16;
+        const innerW = w - pad * 2;
+
+        // Top section: Incident boxes (건수) vs Victim icons (재해자수)
+        const topH = 82;
+        ctx.fillStyle = P.surface;
+        ctx.strokeStyle = P.grid;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(pad, pad, innerW, topH, 8);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText(
+          '사고 건수(' + st.cases + '건 → 도수율 분자) vs 재해자수(' + st.victims + '명 → 연천인율 분자)',
+          pad + 12,
+          pad + 19
+        );
+
+        const showCases = Math.min(st.cases, 8);
+        const boxGap = 8;
+        const boxW = Math.min(72, (innerW - 24 - boxGap * (showCases - 1)) / Math.max(1, showCases));
+        const perCaseBase = Math.floor(st.victims / st.cases);
+        const extraV = st.victims - perCaseBase * st.cases;
+
+        for (let i = 0; i < showCases; i++) {
+          const bx = pad + 12 + i * (boxW + boxGap);
+          const by = pad + 28;
+          const bh = 44;
+          const cntHere = perCaseBase + (i < extraV ? 1 : 0);
+          ctx.fillStyle = cntHere > 1 ? P.accentSoft : P.tint;
+          ctx.strokeStyle = cntHere > 1 ? P.accent : P.navyMid;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.roundRect(bx, by, boxW, bh, 6);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = P.muted;
+          ctx.font = '10px NanumGothic, sans-serif';
+          ctx.fillText('사고#' + (i + 1), bx + 6, by + 13);
+
+          // Draw worker dots inside each accident box
+          const drawDots = Math.min(cntHere, 5);
+          for (let d = 0; d < drawDots; d++) {
+            const dx = bx + 12 + d * 11;
+            const dy = by + 29;
+            ctx.beginPath();
+            ctx.arc(dx, dy, 4, 0, Math.PI * 2);
+            ctx.fillStyle = cntHere > 1 ? P.accent : P.navy;
+            ctx.fill();
+          }
+          if (cntHere > 5) {
+            ctx.fillStyle = P.accent;
+            ctx.font = 'bold 10px NanumGothic, sans-serif';
+            ctx.fillText('+' + (cntHere - 5), bx + boxW - 20, by + 33);
+          }
+        }
+        if (st.cases > 8) {
+          ctx.fillStyle = P.muted;
+          ctx.font = 'bold 11px NanumGothic, sans-serif';
+          ctx.fillText('… 총 ' + st.cases + '건', pad + innerW - 70, pad + 56);
+        }
+
+        // Middle: 3 calibrated rulers
+        const rY1 = pad + topH + 12;
+        const rH = 66;
+        const rGap = 10;
+
+        drawRuler(
+          ctx, pad, rY1, innerW, rH,
+          '① 도수율 FR = (건수 / ' + (m.totalHours / 1e6).toFixed(2) + '×10⁶h) × 10⁶ = ' + m.fr.toFixed(2),
+          vFR, Math.max(30, Math.ceil(m.fr / 10) * 10), P.navyMid,
+          '100만 시간당 건수', st.litTerm === 'fr', null
+        );
+
+        const maxIR = Math.max(60, Math.ceil(Math.max(m.ir, m.approxIR) / 20) * 20);
+        drawRuler(
+          ctx, pad, rY1 + rH + rGap, innerW, rH,
+          '② 연천인율 = (재해자 ' + st.victims + '명 / ' + st.workers + '명) × 1,000 = ' + m.ir.toFixed(2),
+          vIR, maxIR, P.accent,
+          '1,000명당 재해자수', st.litTerm === 'ir',
+          { val: m.approxIR, text: '2.4×FR=' + m.approxIR.toFixed(1) }
+        );
+
+        const maxSR = st.hasDeath ? Math.max(10, Math.ceil(m.sr / 2) * 2) : Math.max(2, Math.ceil(m.sr));
+        drawRuler(
+          ctx, pad, rY1 + (rH + rGap) * 2, innerW, rH,
+          '③ 강도율 SR = (손실 ' + m.totalLoss.toFixed(1) + '일 / 연근로시간) × 10³ = ' + (m.sr >= 1 ? m.sr.toFixed(2) : m.sr.toFixed(3)),
+          vSR, maxSR, st.hasDeath ? P.danger : P.ok,
+          '1,000시간당 손실일', st.litTerm === 'sr' || st.litTerm === 'loss', null
+        );
+
+        // Bottom summary strip: Loss-day conversion + FSI
+        const botY = rY1 + (rH + rGap) * 3;
+        const botH = Math.max(46, h - botY - pad);
+        ctx.fillStyle = (st.litTerm === 'fsi' || st.litTerm === 'loss') ? P.accentSoft : P.tint;
+        ctx.strokeStyle = (st.litTerm === 'fsi' || st.litTerm === 'loss') ? P.accent : P.navy5;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.roundRect(pad, botY, innerW, botH, 8);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText(
+          '손실일수 = 휴업(' + st.leaveDays + ' × 300/365 = ' + m.leaveLoss.toFixed(1) + '일) + 사망(' + m.deathLoss + '일) = ' + m.totalLoss.toFixed(1) + '일',
+          pad + 12,
+          botY + 19
+        );
+        ctx.fillStyle = P.ok;
+        ctx.fillText(
+          '종합재해지수 FSI = √(FR × SR) = √(' + m.fr.toFixed(2) + ' × ' + (m.sr >= 1 ? m.sr.toFixed(2) : m.sr.toFixed(3)) + ') = ' + (m.fsi >= 1 ? m.fsi.toFixed(2) : m.fsi.toFixed(3)),
+          pad + 12,
+          botY + 38
+        );
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('sl-workers').addEventListener('input', function (e) { st.workers = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-hours').addEventListener('input', function (e) { st.hours = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-cases').addEventListener('input', function (e) { st.cases = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-victims').addEventListener('input', function (e) { st.victims = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-leave').addEventListener('input', function (e) { st.leaveDays = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('btn-death').addEventListener('click', function () { st.hasDeath = !st.hasDeath; updateUI(); });
+
+      function applyPreset(w, h, c, v, l, d) {
+        st.workers = w; st.hours = h; st.cases = c; st.victims = v; st.leaveDays = l; st.hasDeath = d;
+        document.getElementById('sl-workers').value = String(w);
+        document.getElementById('sl-hours').value = String(h);
+        document.getElementById('sl-cases').value = String(c);
+        document.getElementById('sl-victims').value = String(v);
+        document.getElementById('sl-leave').value = String(l);
+        updateUI();
+      }
+
+      document.getElementById('pre-2019').addEventListener('click', function () { applyPreset(1000, 2400, 6, 8, 73, false); });
+      document.getElementById('pre-2020').addEventListener('click', function () { applyPreset(5000, 2400, 60, 80, 365, false); });
+      document.getElementById('pre-rule24').addEventListener('click', function () { applyPreset(1000, 2400, 10, 10, 122, false); });
+
+      window.IHPhysics.listenHighlightTerm(function (term) { st.litTerm = term; });
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

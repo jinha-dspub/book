@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w09 스토크스 침강속도 동시 낙하 경주 실험실</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span>입경별 중력 낙하 경주 (1 μm vs 5 μm vs 10 μm vs 30 μm + 내 입자)</span>
+        <span class="embed-badge">Canvas Stokes Gravity Race</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="스토크스 입자 침강속도 동시 낙하 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="kpi-grid">
+        <div class="kpi-box is-accent">
+          <div class="kpi-label">선택 입자 침강속도 v</div>
+          <div class="kpi-value" id="kpi-v">0.036 cm/s</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">1 m(100 cm) 낙하 시간</div>
+          <div class="kpi-value" id="kpi-t1m">46.3 분</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">1 μm 대비 속도 배율</div>
+          <div class="kpi-value" id="kpi-ratio">4.0배</div>
+        </div>
+        <div class="kpi-box is-ok">
+          <div class="kpi-label">적용 범위 (1~50 μm)</div>
+          <div class="kpi-value" id="kpi-range">층류 적합</div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>내 입자 직경 d (1~50 μm)</span>
+          <span class="control-val" id="val-d">2.0 μm</span>
+        </div>
+        <input type="range" id="sl-d" min="1" max="50" step="1" value="2">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>입자 비중 SG (물=1.0, 석영=2.65, 납=11.3)</span>
+          <span class="control-val" id="val-sg">3.00</span>
+        </div>
+        <input type="range" id="sl-sg" min="0.5" max="11.5" step="0.1" value="3.0">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>경주 제어 & 프리셋</span></div>
+        <div class="toggle-row">
+          <button type="button" class="chip-btn active" id="btn-reset">동시 낙하 다시 출발</button>
+          <button type="button" class="chip-btn" id="btn-pause">일시정지</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>기출 프리셋</span></div>
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-2020">2020 기출 (d=2μm, SG=3)</button>
+          <button type="button" class="chip-btn" id="pre-10um">10 μm 물방울 (100배 체감)</button>
+          <button type="button" class="chip-btn" id="pre-lead">납 분진 (d=5μm, SG=11.3)</button>
+          <button type="button" class="chip-btn" id="pre-30um">굵은 분진 (d=30μm, SG=2.6)</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        스토크스 간편식 v = 0.003 × SG × d² [cm/s]: 직경이 2배 되면 속도는 4배, 10배 되면 무려 100배 빨라집니다!
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        d: 2,
+        sg: 3.0,
+        paused: false,
+        simElapsed: 0,
+        litTerm: null
+      };
+
+      const slD = document.getElementById('sl-d');
+      const slSG = document.getElementById('sl-sg');
+      const btnPause = document.getElementById('btn-pause');
+
+      function stokesVel(dUm, sg) {
+        return 0.003 * sg * dUm * dUm; // cm/s
+      }
+
+      function formatDuration(sec) {
+        if (sec < 60) return sec.toFixed(1) + ' 초';
+        if (sec < 3600) return (sec / 60).toFixed(1) + ' 분';
+        return (sec / 3600).toFixed(1) + ' 시간';
+      }
+
+      function updateUI() {
+        const v = stokesVel(st.d, st.sg);
+        const t1m = 100 / v; // seconds to fall 100 cm
+        const ratio = st.d * st.d;
+
+        document.getElementById('val-d').textContent = st.d.toFixed(0) + ' μm';
+        document.getElementById('val-sg').textContent = st.sg.toFixed(2);
+        document.getElementById('kpi-v').textContent = v.toFixed(v < 0.1 ? 3 : 2) + ' cm/s';
+        document.getElementById('kpi-t1m').textContent = formatDuration(t1m);
+        document.getElementById('kpi-ratio').textContent = ratio.toLocaleString() + '배 (d²)';
+
+        const note = document.getElementById('insight-note');
+        note.textContent =
+          'v = 0.003 × ' + st.sg.toFixed(1) + ' × ' + st.d + '² = ' +
+          v.toFixed(v < 0.1 ? 3 : 2) + ' cm/s. 같은 비중의 1 μm 입자보다 ' +
+          ratio.toLocaleString() + '배 빨리 가라앉아 1 m 낙하에 ' + formatDuration(t1m) + ' 걸립니다.';
+      }
+
+      function drawScene(ctx, w, h) {
+        const padL = 46;
+        const padR = 16;
+        const topY = 42;
+        const botY = h - 46;
+        const tankH = botY - topY;
+        const tankW = w - padL - padR;
+
+        // Lanes: 1, 5, 10, 30 um + custom user particle
+        const lanes = [
+          { d: 1, label: '1 μm', color: P.navy4, custom: false },
+          { d: 5, label: '5 μm', color: P.navy3, custom: false },
+          { d: 10, label: '10 μm', color: P.navyMid, custom: false },
+          { d: 30, label: '30 μm', color: P.navy, custom: false },
+          { d: st.d, label: '선택 ' + st.d + 'μm', color: P.accent, custom: true }
+        ];
+
+        // Tank background
+        ctx.fillStyle = P.surface;
+        ctx.fillRect(padL, topY, tankW, tankH);
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(padL, topY, tankW, tankH);
+
+        // Height ruler ticks (0 ~ 100 cm)
+        ctx.font = '10.5px NanumGothic, sans-serif';
+        for (let i = 0; i <= 4; i++) {
+          const y = topY + (tankH * i) / 4;
+          ctx.strokeStyle = P.grid;
+          ctx.lineWidth = 0.8;
+          ctx.beginPath();
+          ctx.moveTo(padL, y);
+          ctx.lineTo(padL + tankW, y);
+          ctx.stroke();
+          ctx.fillStyle = P.muted;
+          ctx.fillText(String(i * 25) + 'cm', 6, y + 4);
+        }
+
+        // Title bar
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('1 m 정지 공기 기둥 낙하 경주 (SG = ' + st.sg.toFixed(1) + ', 가상 경과 ' + st.simElapsed.toFixed(0) + '초)', padL, 20);
+
+        const colW = tankW / lanes.length;
+        lanes.forEach(function (ln, idx) {
+          const cx = padL + colW * (idx + 0.5);
+          if (idx > 0) {
+            ctx.strokeStyle = P.grid;
+            ctx.lineWidth = 0.7;
+            ctx.setLineDash([3, 3]);
+            ctx.beginPath();
+            ctx.moveTo(padL + colW * idx, topY);
+            ctx.lineTo(padL + colW * idx, botY);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+
+          // Highlight custom lane background
+          if (ln.custom) {
+            ctx.fillStyle = 'rgba(192, 86, 33, 0.07)';
+            ctx.fillRect(padL + colW * idx, topY, colW, tankH);
+          }
+
+          const v = stokesVel(ln.d, st.sg); // cm/s
+          const distCm = Math.min(100, v * st.simElapsed);
+          const py = topY + (distCm / 100) * (tankH - 16) + 8;
+          const r = Math.max(4, Math.min(16, 3.2 + Math.sqrt(ln.d) * 2.1));
+
+          // Vertical fall trail
+          ctx.strokeStyle = ln.custom ? P.accentSoft : 'rgba(43, 106, 143, 0.22)';
+          ctx.lineWidth = Math.max(2, r * 0.45);
+          ctx.beginPath();
+          ctx.moveTo(cx, topY + 8);
+          ctx.lineTo(cx, py);
+          ctx.stroke();
+
+          // Gravity & drag force arrows on selected particle
+          if (ln.custom && distCm < 99) {
+            // Downward gravity arrow
+            ctx.strokeStyle = (st.litTerm === 'grav' || st.litTerm === 'sg') ? P.accent : P.navy;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(cx, py + r + 2);
+            ctx.lineTo(cx, Math.min(botY - 2, py + r + 18));
+            ctx.stroke();
+            // Upward drag arrow
+            ctx.strokeStyle = (st.litTerm === 'visc') ? P.accent : P.ok;
+            ctx.beginPath();
+            ctx.moveTo(cx, py - r - 2);
+            ctx.lineTo(cx, Math.max(topY + 2, py - r - 18));
+            ctx.stroke();
+          }
+
+          // Particle sphere
+          ctx.beginPath();
+          ctx.arc(cx, py, r, 0, Math.PI * 2);
+          ctx.fillStyle = (st.litTerm === 'diam' && ln.custom) ? P.danger : ln.color;
+          ctx.fill();
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+
+          // Lane header
+          ctx.font = 'bold 11.5px NanumGothic, sans-serif';
+          ctx.fillStyle = ln.custom ? P.accent : P.navy;
+          ctx.textAlign = 'center';
+          ctx.fillText(ln.label, cx, topY - 6);
+
+          // Speed footer
+          ctx.font = 'bold 11px NanumGothic, sans-serif';
+          ctx.fillStyle = ln.custom ? P.accent : P.ink;
+          ctx.fillText(v < 0.1 ? v.toFixed(3) : v.toFixed(2), cx, botY + 16);
+          ctx.font = '10px NanumGothic, sans-serif';
+          ctx.fillStyle = P.muted;
+          ctx.fillText('cm/s', cx, botY + 30);
+
+          if (distCm >= 99.9) {
+            ctx.font = 'bold 10px NanumGothic, sans-serif';
+            ctx.fillStyle = P.ok;
+            ctx.fillText('도착!', cx, botY - r - 5);
+          }
+          ctx.textAlign = 'left';
+        });
+      }
+
+      let lastTime = performance.now();
+      function frame(now) {
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        if (!st.paused) {
+          // 12x accelerated time so 10um & 30um finish visibly while 1um stays nearly suspended
+          st.simElapsed += dt * 15;
+          if (st.simElapsed > 180) {
+            st.simElapsed = 0;
+          }
+        }
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+        drawScene(ctx, w, h);
+        requestAnimationFrame(frame);
+      }
+
+      slD.addEventListener('input', function () {
+        st.d = parseFloat(slD.value);
+        st.simElapsed = 0;
+        updateUI();
+      });
+      slSG.addEventListener('input', function () {
+        st.sg = parseFloat(slSG.value);
+        st.simElapsed = 0;
+        updateUI();
+      });
+      document.getElementById('btn-reset').addEventListener('click', function () {
+        st.simElapsed = 0;
+        st.paused = false;
+        btnPause.textContent = '일시정지';
+      });
+      btnPause.addEventListener('click', function () {
+        st.paused = !st.paused;
+        btnPause.textContent = st.paused ? '계속 낙하' : '일시정지';
+      });
+
+      function applyPreset(d, sg) {
+        st.d = d;
+        st.sg = sg;
+        st.simElapsed = 0;
+        st.paused = false;
+        slD.value = String(d);
+        slSG.value = String(sg);
+        btnPause.textContent = '일시정지';
+        updateUI();
+      }
+
+      document.getElementById('pre-2020').addEventListener('click', function () { applyPreset(2, 3.0); });
+      document.getElementById('pre-10um').addEventListener('click', function () { applyPreset(10, 1.0); });
+      document.getElementById('pre-lead').addEventListener('click', function () { applyPreset(5, 11.3); });
+      document.getElementById('pre-30um').addEventListener('click', function () { applyPreset(30, 2.6); });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

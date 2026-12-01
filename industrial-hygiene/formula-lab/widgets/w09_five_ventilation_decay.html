@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w09 5대 전체환기 통합틀 & 지수감쇠 실험실</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span id="stage-title">농도 지수감쇠 C(t) = C₀·e^(−Qt/KV) & 5대 환기량 분모 교체</span>
+        <span class="embed-badge">Canvas Exponential Decay</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="농도 지수감쇠 곡선과 5대 환기량 비교"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="kpi-grid">
+        <div class="kpi-box is-accent">
+          <div class="kpi-label">목표농도 도달시간 t</div>
+          <div class="kpi-value" id="kpi-time">27.7 분</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">시간당 환기횟수 ACH</div>
+          <div class="kpi-value" id="kpi-ach">3.0 회/hr</div>
+        </div>
+        <div class="kpi-box is-ok">
+          <div class="kpi-label" id="kpi-mode-lbl">선택 환기식 필요 Q</div>
+          <div class="kpi-value" id="kpi-mode-q">74.1 m³/min</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">혼합물 합산 (독립 vs 상가)</div>
+          <div class="kpi-value" id="kpi-mix">max vs ΣQ</div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>5대 환기량 분모 교체 카드</span></div>
+        <div class="toggle-row">
+          <button type="button" class="chip-btn active" id="mode-heat">열 (0.3Δt)</button>
+          <button type="button" class="chip-btn" id="mode-exp">폭발 (LEL·B)</button>
+          <button type="button" class="chip-btn" id="mode-co2">CO₂ (Cs−Co)</button>
+          <button type="button" class="chip-btn" id="mode-hum">수분 (γΔx)</button>
+          <button type="button" class="chip-btn" id="mode-mix">독립 vs 상가</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>유효 환기량 Q (m³/min)</span>
+          <span class="control-val" id="val-q">50 m³/min</span>
+        </div>
+        <input type="range" id="sl-q" min="10" max="200" step="2" value="50">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>작업장 체적 V (m³)</span>
+          <span class="control-val" id="val-v">1,000 m³</span>
+        </div>
+        <input type="range" id="sl-v" min="200" max="4000" step="100" value="1000">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>혼합(안전)계수 K (유효환기량 = Q/K)</span>
+          <span class="control-val" id="val-k">1.0 (완전혼합)</span>
+        </div>
+        <input type="range" id="sl-k" min="1" max="5" step="0.5" value="1">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>초기농도 C₀ → 목표 C (ppm)</span>
+          <span class="control-val" id="val-c">100 → 25 ppm</span>
+        </div>
+        <input type="range" id="sl-ratio" min="2" max="12" step="0.5" value="4">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>기출 프리셋</span></div>
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-decay2019">2019 기출 (28분 감쇠)</button>
+          <button type="button" class="chip-btn" id="pre-decay2021">2021 기출 (15.4분)</button>
+          <button type="button" class="chip-btn" id="pre-heat2008">열환기 (74 m³/min)</button>
+          <button type="button" class="chip-btn" id="pre-co2">CO₂ (7.8 m³/hr·인)</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        오염 발생이 멈추면 농도는 C = C₀·e^(−Qt/KV)로 지수 감쇠합니다. K가 커지면(혼합 불량) 감쇄시간도 K배 길어집니다.
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const MODES = {
+        heat: {
+          title: '열 제거 환기량',
+          formula: 'Q = Hs / (0.3 × Δt)',
+          denLabel: '분모 = 0.3 × Δt (공기 체적비열 × 온도차)',
+          example: 'Hs = 20,000 kcal/hr, Δt = 15℃ → 4,444 m³/hr = 74.1 m³/min',
+          qText: '74.1 m³/min',
+          note: '열 제거는 현열 Hs를 0.3·Δt로 나눕니다(0.3 ≈ ρ·Cp = 1.2×0.24 kcal/m³·℃). 분당 환산(÷60) 주의!'
+        },
+        exp: {
+          title: '폭발 방지 환기량',
+          formula: 'Q = (24.1·S·G·K×100) / (M·LEL·B)',
+          denLabel: '분모 = LEL(%) × B (안전율 B = 0.25, 25% 이하 유지)',
+          example: 'LEL의 25%(B=0.25) 이하로 희석 · 연속발생 시 안전계수 K 적용',
+          qText: 'B = 0.25 (LEL 25%)',
+          note: '폭발방지 환기는 노출기준(TLV) 대신 폭발하한(LEL)의 25%(B=0.25)를 분모에 둡니다. 단위 1% = 10,000 ppm!'
+        },
+        co2: {
+          title: 'CO₂ 기준 환기량',
+          formula: 'Q = M / (Cs − Co) × 100',
+          denLabel: '분모 = (실내 허용 Cs − 외기 Co) [%]',
+          example: 'M = 0.021 m³/hr·인, Cs=0.3%, Co=0.03% → 7.78 m³/hr·인',
+          qText: '7.8 m³/hr·인',
+          note: '외기 CO₂(Co≈0.03~0.04%)를 반드시 빼야 합니다. Cs와 Co가 % 단위이면 ×100을 곱해 부피비로 맞춥니다.'
+        },
+        hum: {
+          title: '수분 제거 환기량',
+          formula: 'Q = W / (γ × (xi − xo))',
+          denLabel: '분모 = 공기 비중량 γ(1.2) × 절대습도차 Δx',
+          example: 'W = 3 kg/hr, Δx = 20 g/kg(0.02), γ = 1.2 → 0.21 m³/min (기출 단위주의)',
+          qText: '0.21 m³/min',
+          note: '수분 제거는 수증기 발생량 W를 (γ × Δx)로 나눕니다. 2020 기출은 Δx=20 kg/kg 기준 3/(60×1.2×20)=0.0021이 아닌 100배 환산 함정에 주의!'
+        },
+        mix: {
+          title: '혼합물 환기량 합산',
+          formula: '독립작용: max(Q₁, Q₂)  vs  상가작용: Q₁ + Q₂',
+          denLabel: '장기 표적이 다르면 최대값(max), 같으면 합산(ΣQ)',
+          example: 'Q₁=120, Q₂=80 m³/min → 독립 120 / 상가 200 m³/min',
+          qText: '독립 120 / 상가 200',
+          note: '두 유기용제가 서로 다른 장기에 작용(독립)하면 큰 환기량 하나(max)로 충분하지만, 상가작용이면 각각 계산해 더합니다(ΣQ).'
+        }
+      };
+
+      const st = {
+        mode: 'heat',
+        q: 50,
+        v: 1000,
+        k: 1.0,
+        ratio: 4.0, // C0 / Ctarget
+        litTerm: null,
+        animT: 0
+      };
+
+      const slQ = document.getElementById('sl-q');
+      const slV = document.getElementById('sl-v');
+      const slK = document.getElementById('sl-k');
+      const slRatio = document.getElementById('sl-ratio');
+
+      const modeBtns = {
+        heat: document.getElementById('mode-heat'),
+        exp: document.getElementById('mode-exp'),
+        co2: document.getElementById('mode-co2'),
+        hum: document.getElementById('mode-hum'),
+        mix: document.getElementById('mode-mix')
+      };
+
+      function compute() {
+        const ach = (st.q * 60) / st.v; // hr^-1
+        const rMin = st.q / st.v; // min^-1
+        const decayTime = (st.k / rMin) * Math.log(st.ratio); // min
+        const c0 = 100;
+        const cTarget = c0 / st.ratio;
+        const halfLife = (st.k / rMin) * Math.log(2);
+        return { ach, rMin, decayTime, c0, cTarget, halfLife };
+      }
+
+      function updateUI() {
+        const m = compute();
+        const md = MODES[st.mode];
+        document.getElementById('val-q').textContent = st.q + ' m³/min';
+        document.getElementById('val-v').textContent = st.v.toLocaleString() + ' m³';
+        document.getElementById('val-k').textContent =
+          st.k.toFixed(1) + (st.k === 1 ? ' (완전혼합)' : ' (혼합불량 보정)');
+        document.getElementById('val-c').textContent =
+          '100 → ' + m.cTarget.toFixed(1) + ' ppm (1/' + st.ratio.toFixed(1) + ')';
+
+        document.getElementById('kpi-time').textContent = m.decayTime.toFixed(1) + ' 분';
+        document.getElementById('kpi-ach').textContent = m.ach.toFixed(2) + ' 회/hr';
+        document.getElementById('kpi-mode-lbl').textContent = md.title;
+        document.getElementById('kpi-mode-q').textContent = md.qText;
+        document.getElementById('kpi-mix').textContent = '반감기 ' + m.halfLife.toFixed(1) + ' 분';
+
+        Object.keys(modeBtns).forEach(function (k) {
+          modeBtns[k].classList.toggle('active', k === st.mode);
+        });
+
+        document.getElementById('insight-note').textContent = md.note;
+      }
+
+      function drawScene(ctx, w, h) {
+        const m = compute();
+        const md = MODES[st.mode];
+
+        // Top 62%: Exponential decay plot
+        const padL = 52;
+        const padR = 24;
+        const padT = 26;
+        const plotH = Math.max(120, h * 0.56 - padT);
+        const plotW = w - padL - padR;
+        const maxT = Math.max(60, Math.ceil((m.decayTime * 1.45) / 10) * 10);
+
+        // Plot background
+        ctx.fillStyle = P.surface;
+        ctx.fillRect(padL, padT, plotW, plotH);
+
+        // Grid lines
+        ctx.strokeStyle = P.grid;
+        ctx.lineWidth = 0.8;
+        for (let i = 0; i <= 4; i++) {
+          const gy = padT + (plotH * i) / 4;
+          ctx.beginPath();
+          ctx.moveTo(padL, gy);
+          ctx.lineTo(padL + plotW, gy);
+          ctx.stroke();
+          ctx.fillStyle = P.muted;
+          ctx.font = '11px NanumGothic, sans-serif';
+          ctx.fillText(String(100 - i * 25) + '%', 12, gy + 4);
+        }
+        for (let j = 0; j <= 5; j++) {
+          const gx = padL + (plotW * j) / 5;
+          ctx.beginPath();
+          ctx.moveTo(gx, padT);
+          ctx.lineTo(gx, padT + plotH);
+          ctx.stroke();
+          ctx.fillStyle = P.muted;
+          ctx.font = '11px NanumGothic, sans-serif';
+          ctx.fillText(Math.round((maxT * j) / 5) + '분', gx - 10, padT + plotH + 15);
+        }
+
+        // Reference ideal K=1 curve (dashed) if K > 1
+        if (st.k > 1.01) {
+          ctx.beginPath();
+          for (let s = 0; s <= 80; s++) {
+            const t = (maxT * s) / 80;
+            const c = Math.exp(-m.rMin * t);
+            const x = padL + (t / maxT) * plotW;
+            const y = padT + (1 - c) * plotH;
+            if (s === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.strokeStyle = P.navy4;
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([5, 4]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        // Main decay curve C(t) = C0 * exp(-Q*t / (K*V))
+        ctx.beginPath();
+        for (let s = 0; s <= 100; s++) {
+          const t = (maxT * s) / 100;
+          const c = Math.exp(-(m.rMin * t) / st.k);
+          const x = padL + (t / maxT) * plotW;
+          const y = padT + (1 - c) * plotH;
+          if (s === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = (st.litTerm === 'decay' || st.litTerm === 'k_safe') ? P.accent : P.navy;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        // Target horizontal line & intersection marker
+        const targetFrac = 1 / st.ratio;
+        const targetY = padT + (1 - targetFrac) * plotH;
+        const targetX = padL + Math.min(1, m.decayTime / maxT) * plotW;
+
+        ctx.strokeStyle = P.accent;
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(padL, targetY);
+        ctx.lineTo(targetX, targetY);
+        ctx.lineTo(targetX, padT + plotH);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.beginPath();
+        ctx.arc(targetX, targetY, 6, 0, Math.PI * 2);
+        ctx.fillStyle = P.accent;
+        ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.accent;
+        const lblX = Math.min(padL + plotW - 125, targetX + 8);
+        ctx.fillText('t = ' + m.decayTime.toFixed(1) + ' 분 도달', lblX, targetY - 8);
+
+        // Moving tracer dot along curve
+        const tDot = (st.animT % 5) / 5 * maxT;
+        const cDot = Math.exp(-(m.rMin * tDot) / st.k);
+        const xDot = padL + (tDot / maxT) * plotW;
+        const yDot = padT + (1 - cDot) * plotH;
+        ctx.beginPath();
+        ctx.arc(xDot, yDot, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = P.navyMid;
+        ctx.fill();
+
+        // Axes border
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(padL, padT);
+        ctx.lineTo(padL, padT + plotH);
+        ctx.lineTo(padL + plotW, padT + plotH);
+        ctx.stroke();
+
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('C(t) = C₀·e^(−Rt/K)   [R = Q/V = ' + m.ach.toFixed(1) + ' ACH]', padL + 6, 17);
+
+        // Bottom 35%: 5대 환기량 분모 교체 카드
+        const cardY = padT + plotH + 28;
+        const cardH = Math.max(82, h - cardY - 10);
+        const litCard =
+          (st.litTerm === 'q_heat' && st.mode === 'heat') ||
+          (st.litTerm === 'q_exp' && st.mode === 'exp') ||
+          (st.litTerm === 'q_co2' && st.mode === 'co2') ||
+          (st.litTerm === 'q_hum' && st.mode === 'hum');
+
+        ctx.fillStyle = P.tint;
+        ctx.strokeStyle = litCard ? P.accent : P.navyMid;
+        ctx.lineWidth = litCard ? 2.6 : 1.5;
+        ctx.fillRect(14, cardY, w - 28, cardH);
+        ctx.strokeRect(14, cardY, w - 28, cardH);
+
+        ctx.font = 'bold 13px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('통합 원리: 필요환기량 Q = 발생량 ÷ 허용 농도(온도·습도) 차', 24, cardY + 20);
+
+        ctx.font = 'bold 14px NanumGothic, sans-serif';
+        ctx.fillStyle = P.accent;
+        ctx.fillText('[' + md.title + ']  ' + md.formula, 24, cardY + 42);
+
+        ctx.font = '12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.ink;
+        ctx.fillText(md.denLabel, 24, cardY + 62);
+        if (cardH >= 84) {
+          ctx.fillStyle = P.muted;
+          ctx.fillText(md.example, 24, cardY + 79);
+        }
+      }
+
+      let lastTime = performance.now();
+      function frame(now) {
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        st.animT += dt;
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+        drawScene(ctx, w, h);
+        requestAnimationFrame(frame);
+      }
+
+      Object.keys(modeBtns).forEach(function (key) {
+        modeBtns[key].addEventListener('click', function () {
+          st.mode = key;
+          updateUI();
+        });
+      });
+
+      slQ.addEventListener('input', function () {
+        st.q = parseFloat(slQ.value);
+        updateUI();
+      });
+      slV.addEventListener('input', function () {
+        st.v = parseFloat(slV.value);
+        updateUI();
+      });
+      slK.addEventListener('input', function () {
+        st.k = parseFloat(slK.value);
+        updateUI();
+      });
+      slRatio.addEventListener('input', function () {
+        st.ratio = parseFloat(slRatio.value);
+        updateUI();
+      });
+
+      function applyPreset(q, v, k, ratio, mode) {
+        st.q = q;
+        st.v = v;
+        st.k = k;
+        st.ratio = ratio;
+        if (mode) st.mode = mode;
+        slQ.value = String(q);
+        slV.value = String(v);
+        slK.value = String(k);
+        slRatio.value = String(ratio);
+        updateUI();
+      }
+
+      document.getElementById('pre-decay2019').addEventListener('click', function () {
+        applyPreset(50, 1000, 1.0, 4.0, 'heat');
+      });
+      document.getElementById('pre-decay2021').addEventListener('click', function () {
+        applyPreset(90, 1000, 1.0, 4.0, 'exp');
+      });
+      document.getElementById('pre-heat2008').addEventListener('click', function () {
+        applyPreset(74, 1000, 1.0, 4.0, 'heat');
+      });
+      document.getElementById('pre-co2').addEventListener('click', function () {
+        applyPreset(40, 800, 1.0, 4.0, 'co2');
+      });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+        if (term === 'q_exp') { st.mode = 'exp'; updateUI(); }
+        else if (term === 'q_heat') { st.mode = 'heat'; updateUI(); }
+        else if (term === 'q_co2') { st.mode = 'co2'; updateUI(); }
+        else if (term === 'q_hum') { st.mode = 'hum'; updateUI(); }
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

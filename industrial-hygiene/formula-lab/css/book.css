@@ -223,6 +223,77 @@ body {
   flex-shrink: 0;
 }
 
+.appendix-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--grid);
+}
+
+.pair-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pair-card {
+  border: 1px solid var(--grid);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  background: var(--bg);
+}
+
+.pair-vs-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.pair-side {
+  flex: 1 1 220px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  font-weight: 700;
+  font-size: 0.88rem;
+}
+
+.pair-left {
+  background: var(--surface-tint);
+  color: var(--navy);
+  border: 1px solid var(--navy-5);
+}
+
+.pair-right {
+  background: var(--accent-bg);
+  color: var(--accent);
+  border: 1px solid #EBC3AA;
+}
+
+.pair-vs-badge {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #FFFFFF;
+  background: var(--navy);
+  padding: 2px 7px;
+  border-radius: 99px;
+}
+
+.pair-diff {
+  margin: 0 0 8px;
+  font-size: 0.85rem;
+  color: var(--ink);
+}
+
+.pair-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .content {
   padding: 24px 28px 60px;
   max-width: 1040px;

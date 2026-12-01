@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w10 송풍기 상사법칙 (1·2·3승) · 운전점 · 소요동력 실험실</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span>송풍기 성능곡선 × 저항곡선(ΔP=KQ²) 운전점 & 회전수 상사법칙 (N¹ · N² · N³)</span>
+        <span class="embed-badge">Canvas Fan Curve + N³ Lab</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="송풍기 상사법칙과 시스템 저항곡선 운전점 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="kpi-grid">
+        <div class="kpi-box">
+          <div class="kpi-label">풍량 Q (∝ N¹)</div>
+          <div class="kpi-value" id="kpi-q">120 m³/min (1.0×)</div>
+        </div>
+        <div class="kpi-box is-accent">
+          <div class="kpi-label">풍압 P (∝ N²)</div>
+          <div class="kpi-value" id="kpi-p">100 mmH₂O (1.0×)</div>
+        </div>
+        <div class="kpi-box is-danger">
+          <div class="kpi-label">소요동력 L (∝ N³)</div>
+          <div class="kpi-value" id="kpi-l">2.61 kW (1.0×)</div>
+        </div>
+        <div class="kpi-box is-ok">
+          <div class="kpi-label">SI 단위 환산 (kPa)</div>
+          <div class="kpi-value" id="kpi-si">0.98 kPa · 2.61 kW</div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>회전수 배율 N / N₀ (상사법칙 0.5× ~ 2.0×)</span>
+          <span class="control-val" id="val-n">1.00× (기준 회전수)</span>
+        </div>
+        <input type="range" id="sl-n" min="0.50" max="2.00" step="0.05" value="1.00">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>기준 풍량 Q₀ (m³/min)</span>
+          <span class="control-val" id="val-q0">120 m³/min (2.0 m³/s)</span>
+        </div>
+        <input type="range" id="sl-q0" min="60" max="240" step="10" value="120">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>기준 유효전압 P₀ (mmH₂O)</span>
+          <span class="control-val" id="val-p0">100 mmH₂O</span>
+        </div>
+        <input type="range" id="sl-p0" min="40" max="200" step="10" value="100">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>송풍기 효율 η</span>
+          <span class="control-val" id="val-eta">0.75 (75%)</span>
+        </div>
+        <input type="range" id="sl-eta" min="0.50" max="0.90" step="0.05" value="0.75">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>기출 프리셋</span></div>
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-2015">2015 기출 (2 m³/s·100mmH₂O·75%)</button>
+          <button type="button" class="chip-btn" id="pre-2x">회전수 2배 (Q 2× · P 4× · L 8×!)</button>
+          <button type="button" class="chip-btn" id="pre-half">회전수 0.5배 (동력 1/8 절감)</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        회전수 N을 2배로 올리면 운전점이 저항곡선 ΔP=KQ²를 타고 올라가 풍량 2배, 풍압 4배, 소요동력은 무려 8배(2³)로 폭증합니다!
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        nRatio: 1.00,
+        q0: 120, // m3/min
+        p0: 100, // mmH2O
+        eta: 0.75,
+        litTerm: null
+      };
+
+      const slN = document.getElementById('sl-n');
+      const slQ0 = document.getElementById('sl-q0');
+      const slP0 = document.getElementById('sl-p0');
+      const slEta = document.getElementById('sl-eta');
+
+      function compute() {
+        const n = st.nRatio;
+        const q = st.q0 * n;
+        const p = st.p0 * n * n;
+        const lKw = (q * p) / (6120 * st.eta);
+        const pPa = p * 9.80665;
+        const qSec = q / 60;
+        const lSi = (qSec * pPa) / (1000 * st.eta);
+        return { n, q, p, lKw, pKpa: pPa / 1000, lSi, qMult: n, pMult: n * n, lMult: n * n * n };
+      }
+
+      function updateUI() {
+        const m = compute();
+        document.getElementById('val-n').textContent = m.n.toFixed(2) + '×';
+        document.getElementById('val-q0').textContent =
+          st.q0 + ' m³/min (' + (st.q0 / 60).toFixed(2) + ' m³/s)';
+        document.getElementById('val-p0').textContent = st.p0 + ' mmH₂O';
+        document.getElementById('val-eta').textContent =
+          st.eta.toFixed(2) + ' (' + Math.round(st.eta * 100) + '%)';
+
+        document.getElementById('kpi-q').textContent =
+          Math.round(m.q) + ' m³/min (' + m.qMult.toFixed(2) + '×)';
+        document.getElementById('kpi-p').textContent =
+          Math.round(m.p) + ' mmH₂O (' + m.pMult.toFixed(2) + '×)';
+        document.getElementById('kpi-l').textContent =
+          m.lKw.toFixed(2) + ' kW (' + m.lMult.toFixed(2) + '×)';
+        document.getElementById('kpi-si').textContent =
+          m.pKpa.toFixed(2) + ' kPa · ' + m.lSi.toFixed(2) + ' kW';
+
+        document.getElementById('insight-note').textContent =
+          '회전수 ' + m.n.toFixed(2) + '배 → Q ' + m.qMult.toFixed(2) + '배, P ' +
+          m.pMult.toFixed(2) + '배, 동력 L = Q·P/(6,120·η) = ' + m.lKw.toFixed(2) +
+          ' kW (' + m.lMult.toFixed(2) + '배)! 풍량을 2배로 늘리려면 동력은 8배 필요합니다.';
+      }
+
+      function drawScene(ctx, w, h) {
+        const m = compute();
+
+        // Top 56%: Fan Performance Curve vs System Resistance Curve (ΔP = K Q²)
+        const padL = 48;
+        const padR = 20;
+        const padT = 24;
+        const plotH = Math.max(115, h * 0.54 - padT);
+        const plotW = w - padL - padR;
+
+        const maxQ = 2.25; // normalized Q / Q0
+        const maxP = 4.6;  // normalized P / P0
+
+        ctx.fillStyle = P.surface;
+        ctx.fillRect(padL, padT, plotW, plotH);
+
+        // Grid
+        ctx.strokeStyle = P.grid;
+        ctx.lineWidth = 0.8;
+        for (let i = 0; i <= 4; i++) {
+          const gy = padT + (plotH * i) / 4;
+          ctx.beginPath();
+          ctx.moveTo(padL, gy);
+          ctx.lineTo(padL + plotW, gy);
+          ctx.stroke();
+        }
+
+        // System resistance parabola: P/P0 = (Q/Q0)^2
+        ctx.beginPath();
+        for (let s = 0; s <= 70; s++) {
+          const qn = (maxQ * s) / 70;
+          const pn = qn * qn;
+          if (pn > maxP) break;
+          const x = padL + (qn / maxQ) * plotW;
+          const y = padT + (1 - pn / maxP) * plotH;
+          if (s === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = (st.litTerm === 'sys_k') ? P.accent : P.navy;
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+
+        // Reference Fan Curve at N = 1.0 (dashed): P/P0 = 1.6 - 0.6*(Q/Q0)^2
+        ctx.beginPath();
+        for (let s = 0; s <= 60; s++) {
+          const qn = (1.63 * s) / 60;
+          const pn = Math.max(0, 1.6 - 0.6 * qn * qn);
+          const x = padL + (qn / maxQ) * plotW;
+          const y = padT + (1 - pn / maxP) * plotH;
+          if (s === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = P.navy4;
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([5, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Active Fan Curve at current N: P/P0 = 1.6*N^2 - 0.6*(Q/Q0)^2
+        ctx.beginPath();
+        const qZero = Math.sqrt(1.6 / 0.6) * m.n;
+        for (let s = 0; s <= 70; s++) {
+          const qn = Math.min(maxQ, (qZero * s) / 70);
+          const pn = Math.max(0, 1.6 * m.n * m.n - 0.6 * qn * qn);
+          if (pn > maxP) continue;
+          const x = padL + (qn / maxQ) * plotW;
+          const y = padT + (1 - pn / maxP) * plotH;
+          if (s === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = P.navyMid;
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+
+        // Operating point intersection: Q/Q0 = N, P/P0 = N^2
+        const opX = padL + (m.n / maxQ) * plotW;
+        const opY = padT + (1 - (m.n * m.n) / maxP) * plotH;
+
+        ctx.strokeStyle = P.accent;
+        ctx.lineWidth = 1.3;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(padL, opY);
+        ctx.lineTo(opX, opY);
+        ctx.lineTo(opX, padT + plotH);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.beginPath();
+        ctx.arc(opX, opY, 6.5, 0, Math.PI * 2);
+        ctx.fillStyle = P.accent;
+        ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.font = 'bold 11.5px NanumGothic, sans-serif';
+        ctx.fillStyle = P.accent;
+        ctx.fillText(
+          '운전점 (' + Math.round(m.q) + ' m³/min, ' + Math.round(m.p) + ' mmH₂O)',
+          Math.min(padL + plotW - 168, opX + 8),
+          Math.max(padT + 14, opY - 8)
+        );
+
+        // Axes border
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(padL, padT);
+        ctx.lineTo(padL, padT + plotH);
+        ctx.lineTo(padL + plotW, padT + plotH);
+        ctx.stroke();
+
+        ctx.font = 'bold 11.5px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('송풍기 성능곡선 × 저항곡선 ΔP = K·Q² (교차 운전점)', padL + 6, 16);
+        ctx.font = '10.5px NanumGothic, sans-serif';
+        ctx.fillStyle = P.muted;
+        ctx.fillText('풍량 Q →', padL + plotW - 46, padT + plotH + 14);
+        ctx.fillText('압력 P', 6, padT + 12);
+
+        // Bottom 36%: Fan Laws N¹, N², N³ Divergence Curves & Bars
+        const botY = padT + plotH + 26;
+        const botH = h - botY - 12;
+        ctx.fillStyle = P.surface;
+        ctx.strokeStyle = P.grid;
+        ctx.lineWidth = 1.2;
+        ctx.fillRect(14, botY, w - 28, botH);
+        ctx.strokeRect(14, botY, w - 28, botH);
+
+        ctx.font = 'bold 11.5px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('상사법칙 배율 벌어짐 (N = ' + m.n.toFixed(2) + '× 일 때)', 22, botY + 17);
+
+        const bars = [
+          { lbl: '풍량 Q ∝ N¹', val: m.qMult, color: P.navyMid, lit: st.litTerm === 'law_q' },
+          { lbl: '풍압 P ∝ N²', val: m.pMult, color: P.accent, lit: st.litTerm === 'law_p' },
+          { lbl: '동력 L ∝ N³', val: m.lMult, color: P.danger, lit: st.litTerm === 'law_l' || st.litTerm === 'power' }
+        ];
+
+        const lblW = 108;
+        const barMaxW = Math.max(80, w - lblW - 86);
+        const rowH = Math.min(30, (botH - 24) / 3);
+
+        bars.forEach(function (b, i) {
+          const y = botY + 24 + i * rowH;
+          const bw = Math.min(barMaxW, Math.max(4, (b.val / 8.2) * barMaxW));
+
+          ctx.font = 'bold 11.5px NanumGothic, sans-serif';
+          ctx.fillStyle = P.ink;
+          ctx.fillText(b.lbl, 22, y + 14);
+
+          ctx.fillStyle = '#EEF3F7';
+          ctx.fillRect(lblW, y + 2, barMaxW, 17);
+          ctx.fillStyle = b.color;
+          ctx.fillRect(lblW, y + 2, bw, 17);
+          if (b.lit) {
+            ctx.strokeStyle = P.navy;
+            ctx.lineWidth = 2;
+            ctx.strokeRect(lblW, y + 2, bw, 17);
+          }
+
+          ctx.fillStyle = b.color;
+          ctx.font = 'bold 11.5px NanumGothic, sans-serif';
+          ctx.fillText(b.val.toFixed(2) + '×', lblW + bw + 6, y + 15);
+        });
+      }
+
+      function frame() {
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+        drawScene(ctx, w, h);
+        requestAnimationFrame(frame);
+      }
+
+      slN.addEventListener('input', function () { st.nRatio = parseFloat(slN.value); updateUI(); });
+      slQ0.addEventListener('input', function () { st.q0 = parseInt(slQ0.value, 10); updateUI(); });
+      slP0.addEventListener('input', function () { st.p0 = parseInt(slP0.value, 10); updateUI(); });
+      slEta.addEventListener('input', function () { st.eta = parseFloat(slEta.value); updateUI(); });
+
+      document.getElementById('pre-2015').addEventListener('click', function () {
+        st.nRatio = 1.00; st.q0 = 120; st.p0 = 100; st.eta = 0.75;
+        slN.value = '1.00'; slQ0.value = '120'; slP0.value = '100'; slEta.value = '0.75';
+        updateUI();
+      });
+      document.getElementById('pre-2x').addEventListener('click', function () {
+        st.nRatio = 2.00; slN.value = '2.00'; updateUI();
+      });
+      document.getElementById('pre-half').addEventListener('click', function () {
+        st.nRatio = 0.50; slN.value = '0.50'; updateUI();
+      });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

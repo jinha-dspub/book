@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w03 대수정규분포 (GM · GSD · X95 · 초과확률 z)</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span>GSD 증가 → 오른쪽 꼬리 급팽창 &amp; X₉₅의 OEL 돌파 실시간 실험실</span>
+        <span class="embed-badge">Lognormal Tail Lab</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="대수정규분포 GM GSD X95 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="kpi-grid">
+        <div class="kpi-box" id="kpi-x95-box">
+          <div class="kpi-label">95백분위 (X₉₅ = GM·GSD^1.645)</div>
+          <div class="kpi-value" id="kpi-x95">62.6 ppm</div>
+        </div>
+        <div class="kpi-box" id="kpi-prob-box">
+          <div class="kpi-label">OEL 초과확률 P(X &gt; OEL)</div>
+          <div class="kpi-value" id="kpi-prob">9.3%</div>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-box">
+          <div class="kpi-label">초과 z값 = ln(OEL/GM)/ln(GSD)</div>
+          <div class="kpi-value" id="kpi-z">1.322</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">산술평균(AM) / X₈₄.₁</div>
+          <div class="kpi-value" id="kpi-am">25.4 / 40.0</div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>기하평균 GM (= X₅₀, 중앙값)</span>
+          <span class="control-val" id="val-gm">20.0 ppm</span>
+        </div>
+        <input type="range" id="sl-gm" min="5" max="60" step="1" value="20">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>기하표준편차 GSD (≥ 1.1)</span>
+          <span class="control-val" id="val-gsd">2.00</span>
+        </div>
+        <input type="range" id="sl-gsd" min="1.15" max="3.20" step="0.05" value="2.00">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>노출기준 OEL</span>
+          <span class="control-val" id="val-oel">50 ppm</span>
+        </div>
+        <input type="range" id="sl-oel" min="20" max="100" step="5" value="50">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>산포 시나리오 프리셋</span></div>
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-tight">안정 (GSD 1.4)</button>
+          <button type="button" class="chip-btn accent" id="pre-warn">위험꼬리 (20 · 2.0)</button>
+          <button type="button" class="chip-btn" id="pre-wild">극심산포 (GSD 2.8)</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        GM(20 ppm)은 OEL(50 ppm)의 40%에 불과하지만 GSD가 2.0으로 커지면 오른쪽 꼬리가 길어져 X₉₅(62.6 ppm)가 OEL을 돌파합니다!
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        gm: 20,
+        gsd: 2.0,
+        oel: 50,
+        litTerm: null
+      };
+
+      const gmSpring = new window.IHPhysics.SpringValue(20, 80, 14);
+      const gsdSpring = new window.IHPhysics.SpringValue(2.0, 80, 14);
+
+      // Standard normal CDF using Abramowitz & Stegun 7.1.26
+      function normCDF(z) {
+        const sign = z < 0 ? -1 : 1;
+        const x = Math.abs(z) / Math.SQRT2;
+        const t = 1 / (1 + 0.3275911 * x);
+        const erf = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+        return 0.5 * (1 + sign * erf);
+      }
+
+      function compute(gm, gsd, oel) {
+        const mu = Math.log(gm);
+        const sigma = Math.log(gsd);
+        const x95 = gm * Math.pow(gsd, 1.645);
+        const x84 = gm * gsd;
+        const am = gm * Math.exp(0.5 * sigma * sigma);
+        const z = Math.log(oel / gm) / sigma;
+        const exceedProb = (1 - normCDF(z)) * 100;
+        return { mu, sigma, x95, x84, am, z, exceedProb };
+      }
+
+      function updateUI() {
+        const m = compute(st.gm, st.gsd, st.oel);
+        gmSpring.setTarget(st.gm);
+        gsdSpring.setTarget(st.gsd);
+
+        document.getElementById('val-gm').textContent = st.gm.toFixed(1) + ' ppm';
+        document.getElementById('val-gsd').textContent = st.gsd.toFixed(2);
+        document.getElementById('val-oel').textContent = st.oel + ' ppm';
+
+        document.getElementById('kpi-x95').textContent = m.x95.toFixed(1) + ' ppm';
+        document.getElementById('kpi-prob').textContent = m.exceedProb.toFixed(1) + '%';
+        document.getElementById('kpi-z').textContent = m.z.toFixed(3);
+        document.getElementById('kpi-am').textContent = m.am.toFixed(1) + ' / ' + m.x84.toFixed(1);
+
+        const xBox = document.getElementById('kpi-x95-box');
+        const pBox = document.getElementById('kpi-prob-box');
+        xBox.classList.remove('is-ok', 'is-danger');
+        pBox.classList.remove('is-ok', 'is-danger');
+        const bad = m.x95 > st.oel;
+        xBox.classList.add(bad ? 'is-danger' : 'is-ok');
+        pBox.classList.add(bad ? 'is-danger' : 'is-ok');
+
+        const note = document.getElementById('insight-note');
+        if (bad) {
+          note.textContent =
+            'X₉₅ = ' + m.x95.toFixed(1) + ' ppm > OEL(' + st.oel + ' ppm)! z = ' + m.z.toFixed(2) +
+            ' (< 1.645)이므로 전체 노출의 ' + m.exceedProb.toFixed(1) + '%가 기준을 초과합니다 (AIHA 부적합).';
+        } else {
+          note.textContent =
+            'X₉₅ = ' + m.x95.toFixed(1) + ' ppm ≤ OEL(' + st.oel + ' ppm). z = ' + m.z.toFixed(2) +
+            ' (≥ 1.645)로 초과확률이 ' + m.exceedProb.toFixed(1) + '%(< 5%)에 머물러 관리 적합입니다.';
+        }
+      }
+
+      let lastTime = performance.now();
+      function frame(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+
+        const gm = Math.max(5, gmSpring.step(dt));
+        const gsd = Math.max(1.12, gsdSpring.step(dt));
+        const m = compute(gm, gsd, st.oel);
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        const padL = 42;
+        const padR = 24;
+        const padT = 40;
+        const padB = 48;
+        const plotW = w - padL - padR;
+        const plotH = h - padT - padB;
+        const xMax = Math.max(120, st.oel * 1.8);
+
+        function pdf(x) {
+          if (x <= 0.1) return 0;
+          const d = (Math.log(x) - m.mu) / m.sigma;
+          return Math.exp(-0.5 * d * d) / (x * m.sigma * Math.sqrt(2 * Math.PI));
+        }
+
+        // Peak at mode = exp(mu - sigma^2)
+        const modeX = Math.exp(m.mu - m.sigma * m.sigma);
+        const yPeak = Math.max(pdf(modeX), 0.001) * 1.15;
+
+        const mapX = function (x) { return padL + (Math.min(x, xMax) / xMax) * plotW; };
+        const mapY = function (y) { return padT + plotH * (1 - y / yPeak); };
+
+        // Baseline & x ticks
+        ctx.strokeStyle = P.grid;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(padL, padT + plotH);
+        ctx.lineTo(padL + plotW, padT + plotH);
+        ctx.stroke();
+
+        ctx.font = '10px NanumGothic, sans-serif';
+        ctx.fillStyle = P.muted;
+        const step = xMax <= 140 ? 20 : 40;
+        for (let xv = 0; xv <= xMax; xv += step) {
+          const tx = mapX(xv);
+          ctx.beginPath();
+          ctx.moveTo(tx, padT + plotH);
+          ctx.lineTo(tx, padT + plotH + 5);
+          ctx.stroke();
+          ctx.fillText(xv + '', tx - 8, padT + plotH + 18);
+        }
+
+        // Fill under curve (safe vs exceed > OEL)
+        const N = 160;
+        const oelPx = mapX(st.oel);
+
+        // Safe area (0 -> OEL)
+        ctx.beginPath();
+        ctx.moveTo(padL, padT + plotH);
+        for (let i = 0; i <= N; i++) {
+          const xv = (i / N) * Math.min(st.oel, xMax);
+          ctx.lineTo(mapX(xv), mapY(pdf(xv)));
+        }
+        ctx.lineTo(oelPx, padT + plotH);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(43, 106, 143, 0.24)';
+        ctx.fill();
+
+        // Exceed tail area (OEL -> xMax)
+        if (st.oel < xMax) {
+          ctx.beginPath();
+          ctx.moveTo(oelPx, padT + plotH);
+          for (let i = 0; i <= N; i++) {
+            const xv = st.oel + (i / N) * (xMax - st.oel);
+            ctx.lineTo(mapX(xv), mapY(pdf(xv)));
+          }
+          ctx.lineTo(padL + plotW, padT + plotH);
+          ctx.closePath();
+          ctx.fillStyle = 'rgba(180, 84, 78, 0.45)';
+          ctx.fill();
+        }
+
+        // Main PDF curve
+        ctx.beginPath();
+        for (let i = 0; i <= N; i++) {
+          const xv = (i / N) * xMax;
+          const px = mapX(xv);
+          const py = mapY(pdf(xv));
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.strokeStyle = st.litTerm === 'gsd' ? P.accent : P.navy;
+        ctx.lineWidth = st.litTerm === 'gsd' ? 3.2 : 2.4;
+        ctx.stroke();
+
+        // Vertical markers: GM, X84.1, X95, OEL
+        function vLine(val, col, label, dash, yOff, bold) {
+          if (val > xMax) return;
+          const vx = mapX(val);
+          ctx.save();
+          ctx.strokeStyle = col;
+          ctx.lineWidth = bold ? 2.6 : 1.7;
+          if (dash) ctx.setLineDash(dash);
+          ctx.beginPath();
+          ctx.moveTo(vx, padT);
+          ctx.lineTo(vx, padT + plotH);
+          ctx.stroke();
+          ctx.restore();
+
+          ctx.fillStyle = col;
+          ctx.font = (bold ? 'bold ' : '') + '11px NanumGothic, sans-serif';
+          const lx = Math.min(padL + plotW - 72, Math.max(padL + 2, vx + 4));
+          ctx.fillText(label, lx, padT + yOff);
+        }
+
+        vLine(gm, st.litTerm === 'gm' ? P.accent : P.navyMid, 'GM=' + gm.toFixed(0), [3, 3], 14, st.litTerm === 'gm');
+        vLine(m.x84, st.litTerm === 'pct' ? P.accent : P.navy4, 'X₈₄=' + m.x84.toFixed(0), [2, 3], 30, st.litTerm === 'pct');
+        vLine(m.x95, st.litTerm === 'x95' || st.litTerm === 'z95' ? P.accent : P.accent, 'X₉₅=' + m.x95.toFixed(1), null, 46, true);
+        vLine(st.oel, P.danger, 'OEL=' + st.oel, [6, 4], -8, true);
+
+        // If X95 is off-chart right
+        if (m.x95 > xMax) {
+          ctx.fillStyle = P.danger;
+          ctx.font = 'bold 11px NanumGothic, sans-serif';
+          ctx.fillText('X₉₅ = ' + m.x95.toFixed(1) + ' ppm → (화면 우측 초과!)', padL + plotW - 195, padT + 46);
+        }
+
+        // Bottom order callout: Mode < GM < AM
+        ctx.fillStyle = P.muted;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillText(
+          '대수정규 순서: 최빈값(' + modeX.toFixed(1) + ') < 기하평균 GM(' + gm.toFixed(1) + ') < 산술평균 AM(' + m.am.toFixed(1) + ' ppm)',
+          padL, h - 10
+        );
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('sl-gm').addEventListener('input', function (e) { st.gm = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-gsd').addEventListener('input', function (e) { st.gsd = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-oel').addEventListener('input', function (e) { st.oel = parseFloat(e.target.value); updateUI(); });
+
+      function setPreset(gm, gsd, oel) {
+        st.gm = gm; st.gsd = gsd; st.oel = oel;
+        document.getElementById('sl-gm').value = String(gm);
+        document.getElementById('sl-gsd').value = String(gsd);
+        document.getElementById('sl-oel').value = String(oel);
+        updateUI();
+      }
+
+      document.getElementById('pre-tight').addEventListener('click', function () { setPreset(20, 1.4, 50); });
+      document.getElementById('pre-warn').addEventListener('click', function () { setPreset(20, 2.0, 50); });
+      document.getElementById('pre-wild').addEventListener('click', function () { setPreset(18, 2.8, 50); });
+
+      window.IHPhysics.listenHighlightTerm(function (term) { st.litTerm = term; });
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

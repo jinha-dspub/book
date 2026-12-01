@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w04 독성 상호작용 4유형 &amp; 신장 제거율 (Clearance)</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span id="canvas-title">독성 상호작용 4유형 비교 (상가 · 상승 · 가승 · 길항)</span>
+        <span class="embed-badge">Interaction &amp; Clearance Lab</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="독성 상호작용 및 신장 제거율 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="control-group">
+        <div class="control-label"><span>실험실 탭 전환</span></div>
+        <div class="toggle-row">
+          <button type="button" class="chip-btn accent active" id="tab-inter">① 독성 상호작용 4유형</button>
+          <button type="button" class="chip-btn" id="tab-cl">② 신장 제거율 Cl = UV/P</button>
+        </div>
+      </div>
+
+      <div id="panel-inter">
+        <div class="kpi-grid">
+          <div class="kpi-box is-accent" id="kpi-type-box">
+            <div class="kpi-label">판정 상호작용 유형</div>
+            <div class="kpi-value" id="kpi-type">가승작용</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">단순 합 (A+B) vs 실제</div>
+            <div class="kpi-value" id="kpi-expr">3 + 0 → 10</div>
+          </div>
+        </div>
+
+        <div class="control-group" style="margin-top:8px">
+          <div class="control-label"><span>대표 4유형 원클릭 비교</span></div>
+          <div class="preset-row">
+            <button type="button" class="chip-btn" id="in-add">상가 (2+3=5)</button>
+            <button type="button" class="chip-btn" id="in-syn">상승 (2+3=9)</button>
+            <button type="button" class="chip-btn accent active" id="in-pot">가승 (3+0=10)</button>
+            <button type="button" class="chip-btn" id="in-ant">길항 (3+3=0)</button>
+          </div>
+        </div>
+
+        <div class="control-group" style="margin-top:8px">
+          <div class="control-label">
+            <span>물질 A 독성 / 물질 B 독성</span>
+            <span class="control-val" id="val-ab">A = 3 · B = 0</span>
+          </div>
+          <input type="range" id="sl-a" min="0" max="6" step="1" value="3">
+          <input type="range" id="sl-b" min="0" max="6" step="1" value="0">
+        </div>
+
+        <div class="control-group" style="margin-top:6px">
+          <div class="control-label">
+            <span>결합 후 실제 독성</span>
+            <span class="control-val" id="val-comb">10</span>
+          </div>
+          <input type="range" id="sl-comb" min="0" max="15" step="1" value="10">
+        </div>
+      </div>
+
+      <div id="panel-cl" hidden>
+        <div class="kpi-grid">
+          <div class="kpi-box is-ok">
+            <div class="kpi-label">신장 제거율 Cl = (U×V)/P</div>
+            <div class="kpi-value" id="kpi-cl">210.0 mL/min</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">분당 배설량 (U × V)</div>
+            <div class="kpi-value" id="kpi-uv">42.0 mg/min</div>
+          </div>
+        </div>
+
+        <div class="control-group" style="margin-top:8px">
+          <div class="control-label">
+            <span>소변 중 농도 U (mg/mL)</span>
+            <span class="control-val" id="val-u">28.0 mg/mL</span>
+          </div>
+          <input type="range" id="sl-u" min="5" max="50" step="1" value="28">
+        </div>
+
+        <div class="control-group" style="margin-top:6px">
+          <div class="control-label">
+            <span>분당 소변 배설량 V (mL/min)</span>
+            <span class="control-val" id="val-v">1.5 mL/min</span>
+          </div>
+          <input type="range" id="sl-v" min="0.5" max="3.0" step="0.1" value="1.5">
+        </div>
+
+        <div class="control-group" style="margin-top:6px">
+          <div class="control-label">
+            <span>혈장 중 농도 P (mg/mL)</span>
+            <span class="control-val" id="val-p">0.20 mg/mL</span>
+          </div>
+          <input type="range" id="sl-p" min="0.10" max="1.00" step="0.05" value="0.20">
+        </div>
+
+        <div class="control-group" style="margin-top:6px">
+          <div class="preset-row">
+            <button type="button" class="chip-btn accent" id="pre-cl-q">기출 프리셋 (28·1.5·0.2 → 210)</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        가승작용(3+0=10): 자체 독성이 없는 물질(예: 이소프로판올)이 유독물질(사염화탄소)의 간독성을 크게 증폭시킵니다.
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        tab: 'inter', // 'inter' | 'cl'
+        a: 3, b: 0, comb: 10,
+        u: 28, v: 1.5, p: 0.20,
+        litTerm: null
+      };
+
+      const combSp = new window.IHPhysics.SpringValue(10, 90, 13);
+      const particles = [];
+      for (let i = 0; i < 36; i++) {
+        particles.push({ t: Math.random(), lane: Math.random() });
+      }
+
+      function classify(a, b, comb) {
+        const sum = a + b;
+        if (comb < sum) {
+          return { name: '길항작용 (Antagonism)', cls: 'is-ok', example: '예: 납 + Ca-EDTA, 수은 + BAL (해독·독성 상쇄)' };
+        }
+        if (comb === sum) {
+          return { name: '상가작용 (Additive)', cls: '', example: '예: 유기용제 혼합물(EI = ∑Cᵢ/Tᵢ), 유기인계 살충제' };
+        }
+        if ((a === 0 && b > 0) || (b === 0 && a > 0)) {
+          return { name: '가승작용 (Potentiation)', cls: 'is-accent', example: '예: 이소프로판올(무독) + 사염화탄소 → 간독성 급증!' };
+        }
+        return { name: '상승작용 (Synergism)', cls: 'is-danger', example: '예: 석면 + 흡연 → 폐암 위험 폭증 (유독 + 유독 ≫ 합)' };
+      }
+
+      function updateUI() {
+        combSp.setTarget(st.comb);
+        const cls = classify(st.a, st.b, st.comb);
+        const uv = st.u * st.v;
+        const cl = uv / st.p;
+
+        document.getElementById('tab-inter').classList.toggle('active', st.tab === 'inter');
+        document.getElementById('tab-cl').classList.toggle('active', st.tab === 'cl');
+        document.getElementById('panel-inter').hidden = st.tab !== 'inter';
+        document.getElementById('panel-cl').hidden = st.tab !== 'cl';
+        document.getElementById('canvas-title').textContent =
+          st.tab === 'inter'
+            ? '독성 상호작용 4유형 막대 비교 (상가 · 상승 · 가승 · 길항)'
+            : '신장 혈장 정화 (Clearance) 흐름: 분당 청소되는 혈장 부피 Cl = U×V/P';
+
+        document.getElementById('val-ab').textContent = 'A = ' + st.a + ' · B = ' + st.b;
+        document.getElementById('val-comb').textContent = String(st.comb);
+        document.getElementById('kpi-type').textContent = cls.name.split(' ')[0];
+        document.getElementById('kpi-expr').textContent = st.a + ' + ' + st.b + ' → ' + st.comb;
+
+        const tbox = document.getElementById('kpi-type-box');
+        tbox.classList.remove('is-ok', 'is-accent', 'is-danger');
+        if (cls.cls) tbox.classList.add(cls.cls);
+
+        document.getElementById('val-u').textContent = st.u.toFixed(1) + ' mg/mL';
+        document.getElementById('val-v').textContent = st.v.toFixed(1) + ' mL/min';
+        document.getElementById('val-p').textContent = st.p.toFixed(2) + ' mg/mL';
+        document.getElementById('kpi-uv').textContent = uv.toFixed(1) + ' mg/min';
+        document.getElementById('kpi-cl').textContent = cl.toFixed(1) + ' mL/min';
+
+        const note = document.getElementById('insight-note');
+        if (st.tab === 'inter') {
+          note.textContent = cls.name + ' (' + st.a + ' + ' + st.b + ' → ' + st.comb + '). ' + cls.example;
+        } else {
+          note.textContent =
+            '소변으로 분당 ' + uv.toFixed(1) + ' mg/min이 배출되려면, 농도 ' + st.p.toFixed(2) +
+            ' mg/mL인 혈장 ' + cl.toFixed(1) + ' mL가 매분 완전히 정화되어야 합니다!';
+        }
+      }
+
+      function drawInteractions(ctx, w, h, combCur) {
+        const cls = classify(st.a, st.b, st.comb);
+        const padL = 44;
+        const padR = 24;
+        const padT = 44;
+        const padB = 56;
+        const plotW = w - padL - padR;
+        const plotH = h - padT - padB;
+        const maxVal = 15;
+
+        // Grid
+        ctx.font = '10px NanumGothic, sans-serif';
+        for (let v = 0; v <= maxVal; v += 3) {
+          const yy = padT + plotH * (1 - v / maxVal);
+          ctx.strokeStyle = P.grid;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(padL, yy);
+          ctx.lineTo(padL + plotW, yy);
+          ctx.stroke();
+          ctx.fillStyle = P.muted;
+          ctx.fillText(v + '', 16, yy + 4);
+        }
+
+        const bars = [
+          { label: '물질 A 단독', val: st.a, col: P.navyMid },
+          { label: '물질 B 단독', val: st.b, col: P.navy4 },
+          { label: '단순 합 (A+B)', val: st.a + st.b, col: P.muted, dashed: true },
+          { label: '실제 결합 독성', val: Math.max(0, combCur), col: cls.cls === 'is-ok' ? P.ok : (cls.cls === 'is-danger' ? P.danger : P.accent) }
+        ];
+
+        const slotW = plotW / 4;
+        const bw = Math.min(68, slotW - 18);
+
+        bars.forEach(function (b, i) {
+          const bx = padL + i * slotW + (slotW - bw) / 2;
+          const bh = (b.val / maxVal) * plotH;
+          const by = padT + plotH - bh;
+
+          ctx.fillStyle = b.dashed ? 'rgba(100,121,138,0.22)' : b.col;
+          ctx.fillRect(bx, by, bw, bh);
+          if (b.dashed) {
+            ctx.save();
+            ctx.strokeStyle = P.muted;
+            ctx.setLineDash([4, 3]);
+            ctx.lineWidth = 1.6;
+            ctx.strokeRect(bx, by, bw, bh);
+            ctx.restore();
+          }
+
+          ctx.fillStyle = P.navy;
+          ctx.font = 'bold 12px NanumGothic, sans-serif';
+          ctx.fillText(b.val.toFixed(0), bx + bw / 2 - 6, Math.max(padT + 12, by - 7));
+
+          ctx.font = 'bold 10px NanumGothic, sans-serif';
+          ctx.fillStyle = i === 3 ? b.col : P.navy;
+          ctx.fillText(b.label, bx - 4, padT + plotH + 18);
+        });
+
+        // Header verdict
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 13px NanumGothic, sans-serif';
+        ctx.fillText(cls.name + '  [' + st.a + ' + ' + st.b + ' → ' + st.comb + ']', padL, 24);
+        ctx.fillStyle = P.muted;
+        ctx.font = '11px NanumGothic, sans-serif';
+        ctx.fillText(cls.example, padL, h - 12);
+      }
+
+      function drawClearance(ctx, w, h, dt) {
+        const uv = st.u * st.v;
+        const cl = uv / st.p;
+
+        const midY = h * 0.48;
+        const leftX = 28;
+        const kidneyX = w * 0.46;
+        const kidneyW = 92;
+        const kidneyH = 104;
+
+        // Blood plasma inflow pipe (left -> kidney)
+        const pipeH = Math.max(26, Math.min(64, 22 + cl * 0.12));
+        ctx.fillStyle = 'rgba(180, 84, 78, 0.16)';
+        ctx.fillRect(leftX, midY - pipeH / 2, kidneyX - leftX, pipeH);
+        ctx.strokeStyle = st.litTerm === 'pval' ? P.accent : P.danger;
+        ctx.lineWidth = st.litTerm === 'pval' ? 3 : 1.8;
+        ctx.strokeRect(leftX, midY - pipeH / 2, kidneyX - leftX, pipeH);
+
+        // Cleaned plasma outflow pipe (kidney -> right)
+        const outX = kidneyX + kidneyW;
+        ctx.fillStyle = 'rgba(30, 107, 82, 0.14)';
+        ctx.fillRect(outX, midY - pipeH / 2, w - outX - 24, pipeH);
+        ctx.strokeStyle = st.litTerm === 'cl' ? P.accent : P.ok;
+        ctx.lineWidth = st.litTerm === 'cl' ? 3 : 1.8;
+        ctx.strokeRect(outX, midY - pipeH / 2, w - outX - 24, pipeH);
+
+        // Urine outflow duct (kidney -> bottom)
+        const uW = 30;
+        const uX = kidneyX + kidneyW / 2 - uW / 2;
+        const uY = midY + kidneyH / 2;
+        ctx.fillStyle = 'rgba(192, 86, 33, 0.22)';
+        ctx.fillRect(uX, uY, uW, h - uY - 26);
+        ctx.strokeStyle = st.litTerm === 'uv' ? P.accent : P.accent;
+        ctx.lineWidth = st.litTerm === 'uv' ? 3 : 1.8;
+        ctx.strokeRect(uX, uY, uW, h - uY - 26);
+
+        // Kidney / Nephron Filter Box
+        ctx.fillStyle = P.tint;
+        ctx.fillRect(kidneyX, midY - kidneyH / 2, kidneyW, kidneyH);
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 2.4;
+        ctx.strokeRect(kidneyX, midY - kidneyH / 2, kidneyW, kidneyH);
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText('신장 사구체', kidneyX + 14, midY - 6);
+        ctx.font = '10px NanumGothic, sans-serif';
+        ctx.fillStyle = P.muted;
+        ctx.fillText('혈장 정화 필터', kidneyX + 12, midY + 12);
+
+        // Animate toxin particles entering in plasma & exiting via urine
+        const speed = 0.25 + Math.min(0.6, cl / 500);
+        for (let i = 0; i < particles.length; i++) {
+          const pt = particles[i];
+          pt.t += dt * speed;
+          if (pt.t > 1) pt.t -= 1;
+
+          if (pt.t < 0.55) {
+            // In blood inflow
+            const f = pt.t / 0.55;
+            const px = leftX + f * (kidneyX + 12 - leftX);
+            const py = midY - pipeH * 0.35 + pt.lane * pipeH * 0.7;
+            ctx.beginPath();
+            ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+            ctx.fillStyle = P.danger;
+            ctx.fill();
+          } else {
+            // Concentrated in urine exit
+            const f = (pt.t - 0.55) / 0.45;
+            const px = uX + 6 + pt.lane * (uW - 12);
+            const py = uY + f * (h - uY - 30);
+            ctx.beginPath();
+            ctx.arc(px, py, 3.4, 0, Math.PI * 2);
+            ctx.fillStyle = P.accent;
+            ctx.fill();
+          }
+        }
+
+        // Labels
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillStyle = P.danger;
+        ctx.fillText('유입 혈장 농도 P = ' + st.p.toFixed(2) + ' mg/mL', leftX, midY - pipeH / 2 - 10);
+
+        ctx.fillStyle = P.ok;
+        ctx.fillText('정화된 혈장 부피 (Clearance)', outX + 4, midY - pipeH / 2 - 22);
+        ctx.font = 'bold 13px NanumGothic, sans-serif';
+        ctx.fillText('Cl = ' + cl.toFixed(1) + ' mL/min', outX + 4, midY - pipeH / 2 - 7);
+
+        ctx.fillStyle = P.accent;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillText('소변 배설 U×V = ' + uv.toFixed(1) + ' mg/min', uX + uW + 10, uY + 26);
+        ctx.fillStyle = P.muted;
+        ctx.font = '10px NanumGothic, sans-serif';
+        ctx.fillText('(U=' + st.u + ' mg/mL, V=' + st.v.toFixed(1) + ' mL/min)', uX + uW + 10, uY + 42);
+
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText('질량보존: 혈장에서 뺀 양(P × Cl) = 소변 배출량(U × V) → Cl = U·V / P', 24, 24);
+      }
+
+      let lastTime = performance.now();
+      function frame(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        const combCur = combSp.step(dt);
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        if (st.tab === 'inter') drawInteractions(ctx, w, h, combCur);
+        else drawClearance(ctx, w, h, dt);
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('tab-inter').addEventListener('click', function () { st.tab = 'inter'; updateUI(); });
+      document.getElementById('tab-cl').addEventListener('click', function () { st.tab = 'cl'; updateUI(); });
+
+      function setInter(a, b, comb) {
+        st.a = a; st.b = b; st.comb = comb;
+        document.getElementById('sl-a').value = String(a);
+        document.getElementById('sl-b').value = String(b);
+        document.getElementById('sl-comb').value = String(comb);
+        updateUI();
+      }
+      document.getElementById('in-add').addEventListener('click', function () { setInter(2, 3, 5); });
+      document.getElementById('in-syn').addEventListener('click', function () { setInter(2, 3, 9); });
+      document.getElementById('in-pot').addEventListener('click', function () { setInter(3, 0, 10); });
+      document.getElementById('in-ant').addEventListener('click', function () { setInter(3, 3, 0); });
+
+      document.getElementById('sl-a').addEventListener('input', function (e) { st.a = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-b').addEventListener('input', function (e) { st.b = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-comb').addEventListener('input', function (e) { st.comb = parseInt(e.target.value, 10); updateUI(); });
+
+      document.getElementById('sl-u').addEventListener('input', function (e) { st.u = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-v').addEventListener('input', function (e) { st.v = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-p').addEventListener('input', function (e) { st.p = parseFloat(e.target.value); updateUI(); });
+
+      document.getElementById('pre-cl-q').addEventListener('click', function () {
+        st.u = 28; st.v = 1.5; st.p = 0.20;
+        document.getElementById('sl-u').value = '28';
+        document.getElementById('sl-v').value = '1.5';
+        document.getElementById('sl-p').value = '0.2';
+        updateUI();
+      });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+        if (term === 'cl' || term === 'uv' || term === 'pval') {
+          st.tab = 'cl';
+          updateUI();
+        } else if (term === 'inter') {
+          st.tab = 'inter';
+          updateUI();
+        }
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

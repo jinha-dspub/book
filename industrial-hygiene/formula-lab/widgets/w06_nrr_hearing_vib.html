@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w06 방진 공진 전달률 · NRR 2단계 감가 · 6분법 청력손실</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span id="stage-title">방진 스프링 공진 전달률 — r≈1 공진 폭발 vs r &gt; √2 방진 효과!</span>
+        <span class="embed-badge">Canvas Vibration &amp; NRR Lab</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="방진 스프링 공진 곡선 및 NRR 6분법 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="toggle-row">
+        <button type="button" class="chip-btn active" id="tab-vib">① 방진 스프링 &amp; 공진 곡선</button>
+        <button type="button" class="chip-btn" id="tab-nrr">② NRR 감가 &amp; 6분법</button>
+      </div>
+
+      <div id="panel-vib" style="display:flex;flex-direction:column;gap:10px;">
+        <div class="kpi-grid">
+          <div class="kpi-box is-ok" id="kpi-tr-box">
+            <div class="kpi-label">진동 전달률 Tr</div>
+            <div class="kpi-value" id="kpi-tr">13.4%</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">진동수비 r = f / f_n</div>
+            <div class="kpi-value" id="kpi-r">3.00</div>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="control-label"><span>진동수비 r = f / f_n (방진 기준 &gt; 1.414)</span><span class="control-val" id="val-r">3.00</span></div>
+          <input type="range" id="sl-r" min="0.2" max="4.0" step="0.05" value="3.0">
+        </div>
+
+        <div class="control-group">
+          <div class="control-label"><span>방진재 감쇠비 ζ (금속스프링↓ · 방진고무↑)</span><span class="control-val" id="val-zeta">0.08 (금속스프링)</span></div>
+          <input type="range" id="sl-zeta" min="0.05" max="0.40" step="0.01" value="0.08">
+        </div>
+
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-res">공진 폭발 (r=1.0)</button>
+          <button type="button" class="chip-btn" id="pre-rt2">경계 (r=√2≈1.41)</button>
+          <button type="button" class="chip-btn" id="pre-iso">방진 우수 (r=3.0)</button>
+        </div>
+      </div>
+
+      <div id="panel-nrr" style="display:none;flex-direction:column;gap:10px;">
+        <div class="kpi-grid">
+          <div class="kpi-box is-accent">
+            <div class="kpi-label">OSHA 착용 후 노출</div>
+            <div class="kpi-value" id="kpi-exp">80.0 dB(A)</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">6분법 평균 청력손실</div>
+            <div class="kpi-value" id="kpi-six">11.0 dB</div>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="control-label"><span>작업장 소음 L / 보호구 NRR</span><span class="control-val" id="val-nrr">86 dB · NRR 19</span></div>
+          <input type="range" id="sl-nrr" min="11" max="33" step="1" value="19">
+        </div>
+
+        <div class="toggle-row">
+          <button type="button" class="chip-btn" id="btn-dual">이중착용 (귀마개+귀덮개 +5 dB) OFF</button>
+        </div>
+
+        <div class="control-group">
+          <div class="control-label"><span>4,000 Hz (C5 dip) 청력손실 d</span><span class="control-val" id="val-c5">20 dB</span></div>
+          <input type="range" id="sl-c5" min="0" max="60" step="2" value="20">
+        </div>
+
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-q19">기출: 86dB · NRR 19</button>
+          <button type="button" class="chip-btn" id="pre-q27">기출: 98dB · NRR 27</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        r = f/f_n가 √2(1.414)보다 클 때만 전달률 Tr &lt; 100%가 되어 방진 효과가 나타납니다! r ≈ 1에서는 공진으로 진동이 증폭됩니다.
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        tab: 'vib', // 'vib' | 'nrr'
+        r: 3.0,
+        zeta: 0.08,
+        ambient: 86,
+        nrr: 19,
+        dual: false,
+        h500: 6,
+        h1000: 10,
+        h2000: 10,
+        h4000: 20,
+        litTerm: null
+      };
+
+      function calcTr(r, z) {
+        const num = 1 + Math.pow(2 * z * r, 2);
+        const den = Math.pow(1 - r * r, 2) + Math.pow(2 * z * r, 2);
+        return Math.sqrt(num / Math.max(1e-6, den));
+      }
+
+      function updateUI() {
+        document.getElementById('tab-vib').classList.toggle('active', st.tab === 'vib');
+        document.getElementById('tab-nrr').classList.toggle('active', st.tab === 'nrr');
+        document.getElementById('panel-vib').style.display = st.tab === 'vib' ? 'flex' : 'none';
+        document.getElementById('panel-nrr').style.display = st.tab === 'nrr' ? 'flex' : 'none';
+
+        const note = document.getElementById('insight-note');
+        if (st.tab === 'vib') {
+          const tr = calcTr(st.r, st.zeta);
+          const pct = tr * 100;
+          const trBox = document.getElementById('kpi-tr-box');
+          trBox.classList.remove('is-ok', 'is-danger', 'is-accent');
+          if (st.r > Math.SQRT2) trBox.classList.add('is-ok');
+          else if (Math.abs(st.r - 1) < 0.25) trBox.classList.add('is-danger');
+          else trBox.classList.add('is-accent');
+
+          document.getElementById('kpi-tr').textContent = pct.toFixed(1) + '%';
+          document.getElementById('kpi-r').textContent = st.r.toFixed(2);
+          document.getElementById('val-r').textContent = st.r.toFixed(2);
+          const mat = st.zeta <= 0.12 ? '금속스프링' : (st.zeta <= 0.25 ? '공기스프링' : '방진고무');
+          document.getElementById('val-zeta').textContent = st.zeta.toFixed(2) + ' (' + mat + ')';
+          document.getElementById('stage-title').textContent = '방진 스프링 공진 전달률 — r≈1 공진 폭발 vs r > √2 방진 효과!';
+
+          if (st.r < Math.SQRT2) {
+            note.textContent = '경고! r = ' + st.r.toFixed(2) + ' ≤ √2(1.414) 구간은 오히려 진동이 증폭(Tr = ' + pct.toFixed(0) + '%)되는 공진 위험 영역입니다!';
+          } else {
+            note.textContent = '방진 성공! r = ' + st.r.toFixed(2) + ' > √2 → 바닥 전달률 Tr = ' + pct.toFixed(1) + '% (' + (100 - pct).toFixed(1) + '% 진동 차단).';
+          }
+        } else {
+          const osha = Math.max(0, (st.nrr - 7) * 0.5) + (st.dual ? 5 : 0);
+          const exposed = st.ambient - osha;
+          const six = (st.h500 + 2 * st.h1000 + 2 * st.h2000 + st.h4000) / 6;
+
+          document.getElementById('kpi-exp').textContent = exposed.toFixed(1) + ' dB(A)';
+          document.getElementById('kpi-six').textContent = six.toFixed(1) + ' dB';
+          document.getElementById('val-nrr').textContent = st.ambient + ' dB · NRR ' + st.nrr;
+          document.getElementById('val-c5').textContent = st.h4000 + ' dB';
+          const dBtn = document.getElementById('btn-dual');
+          dBtn.classList.toggle('active', st.dual);
+          dBtn.textContent = st.dual ? '이중착용 (귀마개+귀덮개 +5 dB) ON' : '이중착용 (귀마개+귀덮개 +5 dB) OFF';
+          document.getElementById('stage-title').textContent = 'NRR 2단계 감가 (NRR−7)×0.5 & 6분법 (a+2b+2c+d)/6';
+
+          note.textContent = 'OSHA 유효차음 = (' + st.nrr + '−7)×0.5' + (st.dual ? ' + 5(이중)' : '') + ' = ' + osha.toFixed(1) + ' dB → 노출 ' + exposed.toFixed(1) + ' dB(A). 6분법 평균손실 = ' + six.toFixed(1) + ' dB.';
+        }
+      }
+
+      function drawVibScene(ctx, w, h, now) {
+        const leftW = w * 0.34;
+        const tr = calcTr(st.r, st.zeta);
+        const t = now * 0.012 * Math.max(0.5, st.r);
+
+        // LEFT: Spring-mass animated machine
+        const cx = leftW * 0.52;
+        const floorY = h - 42;
+        const springBaseTop = floorY - 96;
+        const disp = Math.sin(t) * Math.min(34, 8 * tr);
+        const floorDisp = Math.sin(t - 0.3) * Math.min(14, 3.5 * tr);
+
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.textAlign = 'center';
+        ctx.fillText('기계-방진마운트', cx, 24);
+
+        // Floor
+        ctx.fillStyle = '#E6EDF2';
+        ctx.fillRect(14, floorY + floorDisp, leftW - 22, 26);
+        ctx.strokeStyle = st.r > Math.SQRT2 ? P.ok : P.danger;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(14, floorY + floorDisp);
+        ctx.lineTo(leftW - 8, floorY + floorDisp);
+        ctx.stroke();
+
+        // Zigzag coil spring
+        const sTop = springBaseTop + disp;
+        const sBot = floorY + floorDisp;
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(cx - 20, sTop);
+        const coils = 7;
+        for (let i = 1; i <= coils; i++) {
+          const yy = sTop + ((sBot - sTop) * i) / (coils + 1);
+          const xx = cx - 20 + (i % 2 === 0 ? -12 : 12);
+          ctx.lineTo(xx, yy);
+        }
+        ctx.lineTo(cx - 20, sBot);
+        ctx.stroke();
+
+        // Damper cylinder beside spring
+        const dx = cx + 22;
+        ctx.strokeStyle = P.navyMid;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(dx, sTop);
+        ctx.lineTo(dx, (sTop + sBot) / 2);
+        ctx.moveTo(dx - 8, (sTop + sBot) / 2);
+        ctx.lineTo(dx + 8, (sTop + sBot) / 2);
+        ctx.stroke();
+        ctx.strokeRect(dx - 10, (sTop + sBot) / 2 - 4, 20, (sBot - sTop) / 2 + 4);
+
+        // Machine block
+        const mW = 86;
+        const mH = 54;
+        ctx.fillStyle = st.r > Math.SQRT2 ? P.ok : (Math.abs(st.r - 1) < 0.25 ? P.danger : P.accent);
+        ctx.fillRect(cx - mW / 2, sTop - mH, mW, mH);
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(cx - mW / 2, sTop - mH, mW, mH);
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText('기계 M', cx, sTop - mH / 2 - 4);
+        ctx.font = '10px NanumGothic, sans-serif';
+        ctx.fillText('Tr=' + (tr * 100).toFixed(0) + '%', cx, sTop - mH / 2 + 12);
+
+        ctx.fillStyle = st.r > Math.SQRT2 ? P.ok : P.danger;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillText(st.r > Math.SQRT2 ? '바닥 진동 차단!' : '공진 증폭 위험!', cx, h - 4);
+        ctx.textAlign = 'left';
+
+        // RIGHT: Transmissibility Tr(r) graph
+        const gx = leftW + 24;
+        const gy = 34;
+        const gw = w - gx - 18;
+        const gh = h - gy - 38;
+
+        ctx.fillStyle = P.surface;
+        ctx.fillRect(gx, gy, gw, gh);
+        ctx.strokeStyle = P.grid;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(gx, gy, gw, gh);
+
+        const maxR = 4.0;
+        const maxTr = 4.0;
+        function rx(rv) { return gx + (rv / maxR) * gw; }
+        function ty(tv) { return gy + gh - (Math.min(maxTr, tv) / maxTr) * gh; }
+
+        // Shaded zones: Resonance (0~√2) vs Isolation (√2~4)
+        const xRt2 = rx(Math.SQRT2);
+        ctx.fillStyle = 'rgba(180, 84, 78, 0.10)';
+        ctx.fillRect(gx, gy, xRt2 - gx, gh);
+        ctx.fillStyle = 'rgba(30, 107, 82, 0.10)';
+        ctx.fillRect(xRt2, gy, gx + gw - xRt2, gh);
+
+        // Horizontal line Tr = 1.0 (100%)
+        const yOne = ty(1.0);
+        ctx.strokeStyle = P.muted;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(gx, yOne);
+        ctx.lineTo(gx + gw, yOne);
+        ctx.stroke();
+
+        // Vertical line r = √2
+        ctx.strokeStyle = P.ok;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(xRt2, gy);
+        ctx.lineTo(xRt2, gy + gh);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Plot Tr(r) curve
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        for (let rv = 0.05; rv <= maxR; rv += 0.03) {
+          const px = rx(rv);
+          const py = ty(calcTr(rv, st.zeta));
+          if (rv <= 0.06) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+
+        // Current point marker
+        const curX = rx(st.r);
+        const curY = ty(tr);
+        ctx.fillStyle = st.r > Math.SQRT2 ? P.ok : P.danger;
+        ctx.beginPath();
+        ctx.arc(curX, curY, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Labels
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillStyle = P.danger;
+        ctx.fillText('공진 위험 (r < √2)', gx + 8, gy + 16);
+        ctx.fillStyle = P.ok;
+        ctx.fillText('방진 영역 (r > √2)', xRt2 + 8, gy + 16);
+        ctx.fillStyle = P.muted;
+        ctx.fillText('Tr = 100%', gx + gw - 58, yOne - 5);
+
+        ctx.textAlign = 'center';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('r = 1 (공진)', rx(1.0), gy + gh + 15);
+        ctx.fillStyle = P.ok;
+        ctx.fillText('√2 (1.41)', xRt2, gy + gh + 15);
+        ctx.fillStyle = P.muted;
+        ctx.fillText('3.0', rx(3.0), gy + gh + 15);
+        ctx.textAlign = 'left';
+      }
+
+      function drawNrrScene(ctx, w, h) {
+        const splitY = h * 0.50;
+
+        ctx.strokeStyle = P.grid;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(14, splitY);
+        ctx.lineTo(w - 14, splitY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // TOP: NRR 2-step reduction waterfall
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('① OSHA 청력보호구 2단계 감가: NRR ' + st.nrr + ' → −7(dBC→A) → ×0.5(현장밀착)' + (st.dual ? ' → +5(이중)' : ''), 16, 24);
+
+        const step1 = Math.max(0, st.nrr - 7);
+        const step2 = step1 * 0.5;
+        const step3 = step2 + (st.dual ? 5 : 0);
+        const maxBar = 35;
+        const items = [
+          { lbl: '표시 NRR', val: st.nrr, col: P.navy4 },
+          { lbl: '1단계 (NRR−7)', val: step1, col: P.navyMid },
+          { lbl: '2단계 (×0.5)', val: step2, col: P.accent },
+          { lbl: st.dual ? '이중착용 (+5)' : '최종 차음 ΔL', val: step3, col: P.ok }
+        ];
+
+        const barL = 112;
+        const barMaxW = w - barL - 64;
+        items.forEach(function (it, idx) {
+          const y = 38 + idx * 28;
+          const bw = Math.max(4, (it.val / maxBar) * barMaxW);
+          ctx.font = 'bold 11px NanumGothic, sans-serif';
+          ctx.fillStyle = P.ink;
+          ctx.fillText(it.lbl, 18, y + 15);
+          ctx.fillStyle = P.tint;
+          ctx.fillRect(barL, y, barMaxW, 20);
+          ctx.fillStyle = it.col;
+          ctx.fillRect(barL, y, bw, 20);
+          ctx.fillStyle = P.navy;
+          ctx.fillText(it.val.toFixed(1) + ' dB', barL + bw + 6, y + 15);
+        });
+
+        // BOTTOM: 6분법 Audiogram (500, 1000, 2000, 4000 Hz)
+        const six = (st.h500 + 2 * st.h1000 + 2 * st.h2000 + st.h4000) / 6;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('② 6분법 청력손실 = (a + 2b + 2c + d) / 6 = ' + six.toFixed(1) + ' dB  [4,000 Hz = C5 dip]', 16, splitY + 22);
+
+        const freqs = [
+          { lbl: '500 Hz (×1)', v: st.h500, col: P.navyMid },
+          { lbl: '1000 Hz (×2)', v: st.h1000, col: P.navy },
+          { lbl: '2000 Hz (×2)', v: st.h2000, col: P.navy },
+          { lbl: '4000 Hz (×1, C5)', v: st.h4000, col: P.danger }
+        ];
+        const baseY = splitY + 38;
+        const chartH = h - baseY - 26;
+        const colW = (w - 56) / 4;
+
+        ctx.strokeStyle = P.grid;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(24, baseY);
+        ctx.lineTo(w - 24, baseY);
+        ctx.stroke();
+
+        freqs.forEach(function (f, idx) {
+          const bx = 28 + idx * colW + 10;
+          const bw = colW - 20;
+          const bh = Math.max(6, (f.v / 60) * chartH);
+          ctx.fillStyle = f.col;
+          ctx.fillRect(bx, baseY, bw, bh);
+
+          ctx.textAlign = 'center';
+          ctx.font = 'bold 11px NanumGothic, sans-serif';
+          ctx.fillStyle = f.col;
+          ctx.fillText(f.v + ' dB', bx + bw / 2, baseY + bh + 14);
+          ctx.font = '10px NanumGothic, sans-serif';
+          ctx.fillStyle = P.muted;
+          ctx.fillText(f.lbl, bx + bw / 2, h - 6);
+        });
+        ctx.textAlign = 'left';
+      }
+
+      function frame(now) {
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        if (st.tab === 'vib') drawVibScene(ctx, w, h, now);
+        else drawNrrScene(ctx, w, h);
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('tab-vib').addEventListener('click', function () { st.tab = 'vib'; updateUI(); });
+      document.getElementById('tab-nrr').addEventListener('click', function () { st.tab = 'nrr'; updateUI(); });
+      document.getElementById('sl-r').addEventListener('input', function (e) { st.r = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-zeta').addEventListener('input', function (e) { st.zeta = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-nrr').addEventListener('input', function (e) { st.nrr = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('btn-dual').addEventListener('click', function () { st.dual = !st.dual; updateUI(); });
+      document.getElementById('sl-c5').addEventListener('input', function (e) { st.h4000 = parseInt(e.target.value, 10); updateUI(); });
+
+      function setR(val) { st.r = val; document.getElementById('sl-r').value = String(val); updateUI(); }
+      document.getElementById('pre-res').addEventListener('click', function () { setR(1.0); });
+      document.getElementById('pre-rt2').addEventListener('click', function () { setR(1.41); });
+      document.getElementById('pre-iso').addEventListener('click', function () { setR(3.0); });
+
+      document.getElementById('pre-q19').addEventListener('click', function () {
+        st.ambient = 86; st.nrr = 19; st.dual = false;
+        document.getElementById('sl-nrr').value = '19';
+        updateUI();
+      });
+      document.getElementById('pre-q27').addEventListener('click', function () {
+        st.ambient = 98; st.nrr = 27; st.dual = false;
+        document.getElementById('sl-nrr').value = '27';
+        updateUI();
+      });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+        if (term === 'nrr' || term === 'sixdiv') {
+          st.tab = 'nrr';
+          updateUI();
+        } else if (term === 'iso' || term === 'val') {
+          st.tab = 'vib';
+          updateUI();
+        }
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

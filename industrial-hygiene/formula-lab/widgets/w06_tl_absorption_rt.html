@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w06 차음 질량법칙(TL) vs 흡음(NR) · 잔향시간(T)</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span id="stage-title">차음(무거운 벽 반사 +6 dB/2배) vs 흡음(다공질 열감쇠 +3 dB/2배)</span>
+        <span class="embed-badge">Canvas Acoustic Wall Lab</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="차음 질량법칙과 흡음 잔향시간 비교 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="kpi-grid">
+        <div class="kpi-box is-accent">
+          <div class="kpi-label">차음 투과손실 TL</div>
+          <div class="kpi-value" id="kpi-tl">37.0 dB</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">흡음 감소 NR / 잔향 T</div>
+          <div class="kpi-value" id="kpi-nr">1.1 dB / 0.18s</div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>차음벽 면밀도 m (kg/m²)</span><span class="control-val" id="val-m">20 kg/m²</span></div>
+        <input type="range" id="sl-m" min="5" max="100" step="5" value="20">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>소음 주파수 f (Hz)</span><span class="control-val" id="val-f">500 Hz</span></div>
+        <input type="range" id="sl-f" min="125" max="4000" step="125" value="500">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>흡음력 증가비 A₂ / A₁ (평균흡음률 ᾱ)</span><span class="control-val" id="val-a">1.3배 (ᾱ = 0.26)</span></div>
+        <input type="range" id="sl-a" min="1.0" max="5.0" step="0.1" value="1.3">
+      </div>
+
+      <div class="preset-row">
+        <button type="button" class="chip-btn" id="pre-base">기준 (m=20, 1.3배 기출)</button>
+        <button type="button" class="chip-btn" id="pre-m2">면밀도 2배 (+6 dB)</button>
+        <button type="button" class="chip-btn" id="pre-a2">흡음력 2배 (+3 dB)</button>
+        <button type="button" class="chip-btn" id="pre-a4">흡음력 4배 (+6 dB)</button>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        차음벽은 무겁고 기밀할수록 음파를 반사시켜 TL이 커지고(+6 dB/2배), 흡음재는 다공질 섬유가 반사음을 열로 흡수해 잔향시간 T를 줄입니다.
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        m: 20,      // kg/m²
+        f: 500,     // Hz
+        aRatio: 1.3, // A2/A1
+        tBase: 0.238, // s (authentic exam: 15x25x3m room T1 = 0.238s)
+        litTerm: null
+      };
+
+      function updateUI() {
+        const tl = Math.max(0, 20 * Math.log10(st.m * st.f) - 43);
+        const nr = 10 * Math.log10(st.aRatio);
+        const t2 = st.tBase / st.aRatio;
+        const alphaBar = Math.min(0.95, 0.20 * st.aRatio);
+
+        document.getElementById('val-m').textContent = st.m + ' kg/m²';
+        document.getElementById('val-f').textContent = st.f.toLocaleString() + ' Hz';
+        document.getElementById('val-a').textContent = st.aRatio.toFixed(1) + '배 (ᾱ = ' + alphaBar.toFixed(2) + ')';
+        document.getElementById('kpi-tl').textContent = tl.toFixed(1) + ' dB';
+        document.getElementById('kpi-nr').textContent = nr.toFixed(1) + ' dB / ' + t2.toFixed(3) + 's';
+
+        const note = document.getElementById('insight-note');
+        if (st.litTerm === 'masslaw') {
+          note.textContent = '질량법칙 TL = 20 log₁₀(' + st.m + '×' + st.f + ') − 43 = ' + tl.toFixed(1) + ' dB. 면밀도 m 또는 주파수 f가 2배 → +6.0 dB!';
+        } else if (st.litTerm === 'rt' || st.litTerm === 'absorb' || st.litTerm === 'nr') {
+          note.textContent = '흡음력 A가 ' + st.aRatio.toFixed(1) + '배가 되면 잔향시간 T = 0.161V/A는 ' + st.tBase + 's → ' + t2.toFixed(3) + 's로 줄고, NR = 10 log(' + st.aRatio.toFixed(1) + ') = ' + nr.toFixed(2) + ' dB 감소합니다.';
+        } else {
+          note.textContent = '차음벽 TL = ' + tl.toFixed(1) + ' dB (반사 차단) vs 흡음 NR = ' + nr.toFixed(2) + ' dB · 잔향시간 T = ' + t2.toFixed(3) + ' s (반사음 열소멸).';
+        }
+      }
+
+      function drawWaveLine(ctx, x1, x2, yMid, amp, freqCycles, phase, color, lineW) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = lineW;
+        ctx.beginPath();
+        const dir = x2 >= x1 ? 1 : -1;
+        const len = Math.abs(x2 - x1);
+        for (let i = 0; i <= len; i += 2) {
+          const x = x1 + dir * i;
+          const y = yMid + Math.sin((i / Math.max(1, len)) * freqCycles * Math.PI * 2 - phase) * amp;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+
+      function frame(now) {
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        const phase = now * 0.006;
+        const splitY = h * 0.50;
+        const wallX = w * 0.54;
+        const tl = Math.max(0, 20 * Math.log10(st.m * st.f) - 43);
+        const nr = 10 * Math.log10(st.aRatio);
+        const t2 = st.tBase / st.aRatio;
+
+        // Horizontal divider
+        ctx.strokeStyle = P.grid;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(14, splitY);
+        ctx.lineTo(w - 14, splitY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Highlight panels
+        if (st.litTerm === 'masslaw') {
+          ctx.fillStyle = P.accentSoft;
+          ctx.fillRect(8, 8, w - 16, splitY - 14);
+        } else if (st.litTerm === 'absorb' || st.litTerm === 'nr' || st.litTerm === 'rt') {
+          ctx.fillStyle = 'rgba(43, 106, 143, 0.13)';
+          ctx.fillRect(8, splitY + 6, w - 16, h - splitY - 14);
+        }
+
+        // === TOP CHAMBER: SOUND INSULATION (차음 — 무거운 벽 반사) ===
+        const topMid = splitY * 0.56;
+        const wallThick = 12 + (st.m / 100) * 34;
+        const cycles = 2.2 + (Math.log2(st.f / 125) * 0.7);
+
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('① 차음 (질량법칙): 무겁고 기밀한 벽에서 음파 반사 → 투과손실 TL = ' + tl.toFixed(1) + ' dB', 16, 24);
+
+        // Incident wave (left -> wall)
+        drawWaveLine(ctx, 26, wallX - wallThick / 2 - 4, topMid - 10, 18, cycles, phase, P.accent, 2.5);
+        // Reflected wave (wall -> left, strong!)
+        const reflFrac = Math.min(0.95, 0.45 + tl / 90);
+        drawWaveLine(ctx, wallX - wallThick / 2 - 4, 26, topMid + 16, 16 * reflFrac, cycles, phase, P.navyMid, 2.0);
+        // Transmitted wave (wall -> right, tiny!)
+        const transFrac = Math.max(0.06, Math.pow(10, -tl / 40));
+        drawWaveLine(ctx, wallX + wallThick / 2 + 4, w - 22, topMid, Math.max(2.5, 22 * transFrac), cycles, phase, P.ok, 2.2);
+
+        // Heavy dense wall block
+        ctx.fillStyle = P.navy;
+        ctx.fillRect(wallX - wallThick / 2, 36, wallThick, splitY - 50);
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(wallX - wallThick / 2 + 2, 38, wallThick - 4, splitY - 54);
+
+        ctx.font = '11px NanumGothic, sans-serif';
+        ctx.fillStyle = P.accent;
+        ctx.fillText('입사음 →', 30, topMid - 32);
+        ctx.fillStyle = P.navyMid;
+        ctx.fillText('← 강한 반사음', 30, topMid + 42);
+        ctx.fillStyle = P.ok;
+        ctx.fillText('투과음 (−' + tl.toFixed(1) + ' dB)', wallX + wallThick / 2 + 12, topMid - 22);
+        ctx.fillStyle = P.muted;
+        ctx.textAlign = 'center';
+        ctx.fillText('m=' + st.m + ' kg/m²', wallX, splitY - 4);
+        ctx.textAlign = 'left';
+
+        // === BOTTOM CHAMBER: SOUND ABSORPTION (흡음 — 다공질 열소멸 + 잔향곡선) ===
+        const botMid = splitY + (h - splitY) * 0.54;
+        const alphaBar = Math.min(0.95, 0.20 * st.aRatio);
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('② 흡음 (다공질): 반사음 에너지 소멸 → NR = ' + nr.toFixed(2) + ' dB · 잔향 T = ' + t2.toFixed(3) + ' s', 16, splitY + 24);
+
+        // Incident wave hitting porous wall
+        const pWallX = wallX;
+        const pThick = 24 + alphaBar * 24;
+        drawWaveLine(ctx, 26, pWallX - pThick / 2, botMid - 8, 17, cycles, phase, P.accent, 2.4);
+
+        // Weak reflected wave (reduced by absorption!)
+        const absRefl = Math.max(0.08, 1 - alphaBar);
+        drawWaveLine(ctx, pWallX - pThick / 2, 26, botMid + 18, 16 * absRefl, cycles, phase, P.navy4, 1.8);
+
+        // Porous absorber block with visible pores + warm thermal dissipation dots
+        const bx = pWallX - pThick / 2;
+        const by = splitY + 36;
+        const bh = h - splitY - 50;
+        ctx.fillStyle = '#E8EEF3';
+        ctx.fillRect(bx, by, pThick, bh);
+        ctx.strokeStyle = P.navyMid;
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(bx, by, pThick, bh);
+
+        // Draw pores & fading wave inside porous wall
+        for (let py = by + 8; py < by + bh - 6; py += 12) {
+          for (let px = bx + 6; px < bx + pThick - 5; px += 10) {
+            ctx.fillStyle = 'rgba(43, 106, 143, 0.35)';
+            ctx.beginPath();
+            ctx.arc(px + ((py % 24) === 0 ? 3 : 0), py, 2.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        // Thermal glow pulses inside porous material
+        const glowA = 0.16 + 0.14 * Math.sin(now * 0.005);
+        ctx.fillStyle = 'rgba(192, 86, 33, ' + (glowA * alphaBar).toFixed(2) + ')';
+        ctx.fillRect(bx + 2, by + 2, pThick - 4, bh - 4);
+
+        // RIGHT SIDE OF BOTTOM CHAMBER: Reverberation decay curve (60 dB drop)
+        const gx = pWallX + pThick / 2 + 24;
+        const gw = Math.max(90, w - gx - 18);
+        const gy = splitY + 42;
+        const gh = h - gy - 26;
+
+        ctx.fillStyle = P.surface;
+        ctx.fillRect(gx, gy, gw, gh);
+        ctx.strokeStyle = P.grid;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(gx, gy, gw, gh);
+
+        // Old decay line (dashed, T1 = 0.238s)
+        const tMaxPlot = 0.30;
+        const xT1 = gx + Math.min(1, st.tBase / tMaxPlot) * gw;
+        const xT2 = gx + Math.min(1, t2 / tMaxPlot) * gw;
+
+        ctx.strokeStyle = P.navy4;
+        ctx.setLineDash([4, 3]);
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(gx, gy + 8);
+        ctx.lineTo(xT1, gy + gh - 6);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // New decay line (solid accent, T2)
+        ctx.strokeStyle = P.ok;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(gx, gy + 8);
+        ctx.lineTo(xT2, gy + gh - 6);
+        ctx.stroke();
+
+        ctx.font = 'bold 10px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('잔향 감쇠 (−60 dB)', gx + 6, gy + 16);
+        ctx.fillStyle = P.ok;
+        ctx.fillText('T₂=' + t2.toFixed(3) + 's', Math.min(gx + gw - 58, xT2 + 4), gy + gh - 10);
+
+        ctx.font = '11px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navyMid;
+        ctx.fillText('← 약해진 반사음', 30, botMid + 42);
+        ctx.fillStyle = P.muted;
+        ctx.textAlign = 'center';
+        ctx.fillText('ᾱ=' + alphaBar.toFixed(2), pWallX, h - 4);
+        ctx.textAlign = 'left';
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('sl-m').addEventListener('input', function (e) { st.m = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-f').addEventListener('input', function (e) { st.f = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-a').addEventListener('input', function (e) { st.aRatio = parseFloat(e.target.value); updateUI(); });
+
+      function applyPreset(m, f, a) {
+        st.m = m; st.f = f; st.aRatio = a;
+        document.getElementById('sl-m').value = String(m);
+        document.getElementById('sl-f').value = String(f);
+        document.getElementById('sl-a').value = String(a);
+        updateUI();
+      }
+      document.getElementById('pre-base').addEventListener('click', function () { applyPreset(20, 500, 1.3); });
+      document.getElementById('pre-m2').addEventListener('click', function () { applyPreset(40, 500, st.aRatio); });
+      document.getElementById('pre-a2').addEventListener('click', function () { applyPreset(st.m, st.f, 2.0); });
+      document.getElementById('pre-a4').addEventListener('click', function () { applyPreset(st.m, st.f, 4.0); });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+        updateUI();
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

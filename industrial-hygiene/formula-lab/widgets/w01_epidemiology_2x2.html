@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w01 2×2 역학표 RR · OR · 민감도 · 특이도 · 유병률 실험실</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span>2×2 격자 방향별 해부: 가로(RR·AR) · 대각선(OR) · 세로(민감도·특이도)</span>
+        <span class="embed-badge">2×2 Epidemiology Lab</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="2x2 역학표 상대위험도 교차비 민감도 특이도 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="kpi-grid">
+        <div class="kpi-box is-accent">
+          <div class="kpi-label">상대위험도 RR (가로비)</div>
+          <div class="kpi-value" id="kpi-rr">4.00</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">교차비 OR (ad/bc)</div>
+          <div class="kpi-value" id="kpi-or">6.00</div>
+        </div>
+        <div class="kpi-box is-ok">
+          <div class="kpi-label">민감도 (세로 좌)</div>
+          <div class="kpi-value" id="kpi-sens">80.0%</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">특이도 (세로 우)</div>
+          <div class="kpi-value" id="kpi-spec">60.0%</div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>격자 읽기 방향 선택</span></div>
+        <div class="toggle-row">
+          <button type="button" class="chip-btn accent active" id="mode-row">가로: RR · AR</button>
+          <button type="button" class="chip-btn" id="mode-diag">대각선: OR</button>
+          <button type="button" class="chip-btn" id="mode-col">세로: 민감도·특이도</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>노출군 (a 환자 · b 정상)</span>
+          <span class="control-val" id="v-ab">a=40 · b=60</span>
+        </div>
+        <input type="range" id="sl-a" min="1" max="100" step="1" value="40">
+        <input type="range" id="sl-b" min="1" max="200" step="1" value="60">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>비노출군 (c 환자 · d 정상)</span>
+          <span class="control-val" id="v-cd">c=10 · d=90</span>
+        </div>
+        <input type="range" id="sl-c" min="1" max="100" step="1" value="10">
+        <input type="range" id="sl-d" min="1" max="200" step="1" value="90">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>유병률 P = I × D (발생률 × 이환기간)</span>
+          <span class="control-val" id="v-pid">I=0.02 × D=5년 → P=10.0%</span>
+        </div>
+        <input type="range" id="sl-d-yr" min="1" max="10" step="1" value="5">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>대표 프리셋</span></div>
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-rr4">강한 위험 (RR=4)</button>
+          <button type="button" class="chip-btn" id="pre-rr1">연관 없음 (RR=1)</button>
+          <button type="button" class="chip-btn" id="pre-rare">희귀질환 (OR≈RR)</button>
+          <button type="button" class="chip-btn" id="pre-screen">선별검사 고성능</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        가로(행)로 나누면 코호트 상대위험도 RR=4.0, 세로(열)로 나누면 선별검사 민감도 80%·특이도 60%입니다.
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        a: 40, b: 60, c: 10, d: 90,
+        incI: 0.02, durD: 5,
+        viewMode: 'row', // 'row' | 'diag' | 'col'
+        litTerm: null
+      };
+
+      function compute() {
+        const ie = st.a / (st.a + st.b);
+        const iu = st.c / (st.c + st.d);
+        const rr = ie / iu;
+        const ar = ie - iu;
+        const or = (st.a * st.d) / (st.b * st.c);
+        const sens = st.a / (st.a + st.c);
+        const spec = st.d / (st.b + st.d);
+        const prev = st.incI * st.durD;
+        return { ie, iu, rr, ar, or, sens, spec, prev };
+      }
+
+      function updateUI() {
+        const m = compute();
+        document.getElementById('v-ab').textContent = 'a=' + st.a + ' · b=' + st.b;
+        document.getElementById('v-cd').textContent = 'c=' + st.c + ' · d=' + st.d;
+        document.getElementById('v-pid').textContent =
+          'I=' + st.incI.toFixed(2) + ' × D=' + st.durD + '년 → P=' + (m.prev * 100).toFixed(1) + '%';
+
+        document.getElementById('kpi-rr').textContent = m.rr.toFixed(2);
+        document.getElementById('kpi-or').textContent = m.or.toFixed(2);
+        document.getElementById('kpi-sens').textContent = (m.sens * 100).toFixed(1) + '%';
+        document.getElementById('kpi-spec').textContent = (m.spec * 100).toFixed(1) + '%';
+
+        document.getElementById('mode-row').classList.toggle('active', st.viewMode === 'row');
+        document.getElementById('mode-diag').classList.toggle('active', st.viewMode === 'diag');
+        document.getElementById('mode-col').classList.toggle('active', st.viewMode === 'col');
+
+        const note = document.getElementById('insight-note');
+        if (st.viewMode === 'row') {
+          const interp = Math.abs(m.rr - 1) < 0.05 ? '연관 없음(RR≈1)' : (m.rr > 1 ? '위험 증가(RR>1)' : '방어효과(RR<1)');
+          note.textContent =
+            '가로 비율: 노출군 Ie=' + (m.ie * 100).toFixed(1) + '%, 비노출군 Iu=' + (m.iu * 100).toFixed(1) + '% → RR=' + m.rr.toFixed(2) + ' (' + interp + '), 기여위험도 AR=' + (m.ar * 100).toFixed(1) + '%p (뺄셈!).';
+        } else if (st.viewMode === 'diag') {
+          note.textContent =
+            '대각선 교차곱: OR = (a×d)/(b×c) = (' + st.a + '×' + st.d + ')/(' + st.b + '×' + st.c + ') = ' + m.or.toFixed(2) + '. 발병률이 낮을수록 OR(' + m.or.toFixed(2) + ') ≈ RR(' + m.rr.toFixed(2) + ')에 가까워집니다!';
+        } else {
+          note.textContent =
+            '세로 비율: 민감도 = a/(a+c) = ' + (m.sens * 100).toFixed(1) + '% (환자 중 양성), 특이도 = d/(b+d) = ' + (m.spec * 100).toFixed(1) + '% (정상인 중 음성).';
+        }
+      }
+
+      function frame() {
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        const m = compute();
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        const pad = 16;
+        const gx = pad + 82;
+        const gy = pad + 34;
+        const cellW = Math.min(138, (w - gx - pad - 124) / 2);
+        const cellH = Math.min(86, (h - gy - 110) / 2);
+        const tot = st.a + st.b + st.c + st.d;
+
+        // Column headers
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('질병 있음 (D+)', gx + cellW / 2, gy - 10);
+        ctx.fillText('질병 없음 (D−)', gx + cellW * 1.5, gy - 10);
+        ctx.fillText('행 합계 / 발생률', gx + cellW * 2 + 56, gy - 10);
+
+        // Row headers
+        ctx.textAlign = 'right';
+        ctx.fillText(st.viewMode === 'col' ? '검사 양성 (+)' : '노출군 (E+)', gx - 10, gy + cellH * 0.5 + 4);
+        ctx.fillText(st.viewMode === 'col' ? '검사 음성 (−)' : '비노출군 (E−)', gx - 10, gy + cellH * 1.5 + 4);
+        ctx.textAlign = 'left';
+
+        const cells = [
+          { key: 'a', val: st.a, x: gx, y: gy },
+          { key: 'b', val: st.b, x: gx + cellW, y: gy },
+          { key: 'c', val: st.c, x: gx, y: gy + cellH },
+          { key: 'd', val: st.d, x: gx + cellW, y: gy + cellH }
+        ];
+
+        // Draw 4 cells with soft fill proportional to share
+        cells.forEach(function (cell) {
+          let bg = P.surface;
+          let border = P.grid;
+          let bw = 1.4;
+          if (st.viewMode === 'row') {
+            if (cell.key === 'a' || cell.key === 'b') { bg = 'rgba(192,86,33,0.10)'; border = P.accent; }
+            else { bg = 'rgba(43,106,143,0.08)'; border = P.navyMid; }
+          } else if (st.viewMode === 'diag') {
+            if (cell.key === 'a' || cell.key === 'd') { bg = 'rgba(192,86,33,0.15)'; border = P.accent; bw = 2; }
+            else { bg = 'rgba(43,106,143,0.12)'; border = P.navyMid; bw = 2; }
+          } else {
+            if (cell.key === 'a' || cell.key === 'c') { bg = 'rgba(30,107,82,0.12)'; border = P.ok; }
+            else { bg = 'rgba(43,106,143,0.10)'; border = P.navyMid; }
+          }
+
+          ctx.fillStyle = bg;
+          ctx.strokeStyle = border;
+          ctx.lineWidth = bw;
+          ctx.fillRect(cell.x, cell.y, cellW, cellH);
+          ctx.strokeRect(cell.x, cell.y, cellW, cellH);
+
+          // Mini share bar at bottom of cell
+          const barW = (cell.val / Math.max(1, tot)) * (cellW - 16);
+          ctx.fillStyle = border;
+          ctx.globalAlpha = 0.28;
+          ctx.fillRect(cell.x + 8, cell.y + cellH - 12, barW, 6);
+          ctx.globalAlpha = 1;
+
+          ctx.fillStyle = P.muted;
+          ctx.font = 'bold 12px NanumGothic, sans-serif';
+          ctx.fillText(cell.key, cell.x + 10, cell.y + 20);
+
+          ctx.fillStyle = P.navy;
+          ctx.font = 'bold 20px NanumGothic, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(String(cell.val), cell.x + cellW / 2, cell.y + cellH / 2 + 6);
+          ctx.textAlign = 'left';
+        });
+
+        // Directional visual overlays
+        if (st.viewMode === 'row') {
+          // Horizontal arrows to right summary
+          const rx = gx + cellW * 2 + 12;
+          ctx.fillStyle = P.accent;
+          ctx.font = 'bold 12px NanumGothic, sans-serif';
+          ctx.fillText('Ie = ' + st.a + '/' + (st.a + st.b), rx, gy + cellH * 0.42);
+          ctx.fillText('= ' + (m.ie * 100).toFixed(1) + '%', rx, gy + cellH * 0.42 + 17);
+
+          ctx.fillStyle = P.navyMid;
+          ctx.fillText('Iu = ' + st.c + '/' + (st.c + st.d), rx, gy + cellH * 1.42);
+          ctx.fillText('= ' + (m.iu * 100).toFixed(1) + '%', rx, gy + cellH * 1.42 + 17);
+        } else if (st.viewMode === 'diag') {
+          // Diagonal X arrows
+          ctx.save();
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = P.accent;
+          ctx.beginPath();
+          ctx.moveTo(gx + 24, gy + 24);
+          ctx.lineTo(gx + cellW * 2 - 24, gy + cellH * 2 - 24);
+          ctx.stroke();
+
+          ctx.strokeStyle = P.navyMid;
+          ctx.setLineDash([6, 4]);
+          ctx.beginPath();
+          ctx.moveTo(gx + cellW * 2 - 24, gy + 24);
+          ctx.lineTo(gx + 24, gy + cellH * 2 - 24);
+          ctx.stroke();
+          ctx.restore();
+
+          const rx = gx + cellW * 2 + 12;
+          ctx.fillStyle = P.accent;
+          ctx.font = 'bold 12px NanumGothic, sans-serif';
+          ctx.fillText('a×d = ' + (st.a * st.d), rx, gy + cellH * 0.48);
+          ctx.fillStyle = P.navyMid;
+          ctx.fillText('b×c = ' + (st.b * st.c), rx, gy + cellH * 1.48);
+        } else {
+          // Column arrows pointing down
+          const cy = gy + cellH * 2 + 18;
+          ctx.textAlign = 'center';
+          ctx.fillStyle = P.ok;
+          ctx.font = 'bold 12px NanumGothic, sans-serif';
+          ctx.fillText('민감도 = ' + st.a + '/' + (st.a + st.c) + ' = ' + (m.sens * 100).toFixed(1) + '%', gx + cellW * 0.5, cy);
+          ctx.fillStyle = P.navyMid;
+          ctx.fillText('특이도 = ' + st.d + '/' + (st.b + st.d) + ' = ' + (m.spec * 100).toFixed(1) + '%', gx + cellW * 1.5, cy);
+          ctx.textAlign = 'left';
+        }
+
+        // Bottom strip: P = I × D & RR vs AR summary
+        const botY = gy + cellH * 2 + 32;
+        const botH = Math.max(54, h - botY - pad);
+        const prevLit = st.litTerm === 'prev';
+        ctx.fillStyle = prevLit ? P.accentSoft : P.tint;
+        ctx.strokeStyle = prevLit ? P.accent : P.navy5;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.roundRect(pad, botY, w - pad * 2, botH, 8);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText(
+          '유병률 P = 발생률 I(' + st.incI.toFixed(2) + '/년) × 평균이환기간 D(' + st.durD + '년) = ' + (m.prev * 100).toFixed(1) + '%',
+          pad + 12,
+          botY + 20
+        );
+
+        // Bar for P = I * D
+        const pbX = pad + 12;
+        const pbY = botY + 29;
+        const pbW = w - pad * 2 - 24;
+        ctx.fillStyle = P.surface;
+        ctx.fillRect(pbX, pbY, pbW, 14);
+        ctx.fillStyle = prevLit ? P.accent : P.navyMid;
+        ctx.fillRect(pbX, pbY, pbW * Math.min(1, m.prev / 0.25), 14);
+        ctx.strokeStyle = P.grid;
+        ctx.strokeRect(pbX, pbY, pbW, 14);
+
+        ctx.fillStyle = P.muted;
+        ctx.font = '10px NanumGothic, sans-serif';
+        ctx.fillText('RR = ' + m.rr.toFixed(2) + ' (비율)  |  AR = ' + (m.ar * 100).toFixed(1) + '%p (차이)  |  OR = ' + m.or.toFixed(2), pbX + 6, pbY + 11);
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('mode-row').addEventListener('click', function () { st.viewMode = 'row'; updateUI(); });
+      document.getElementById('mode-diag').addEventListener('click', function () { st.viewMode = 'diag'; updateUI(); });
+      document.getElementById('mode-col').addEventListener('click', function () { st.viewMode = 'col'; updateUI(); });
+
+      document.getElementById('sl-a').addEventListener('input', function (e) { st.a = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-b').addEventListener('input', function (e) { st.b = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-c').addEventListener('input', function (e) { st.c = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-d').addEventListener('input', function (e) { st.d = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-d-yr').addEventListener('input', function (e) { st.durD = parseInt(e.target.value, 10); updateUI(); });
+
+      function setCells(a, b, c, d, mode) {
+        st.a = a; st.b = b; st.c = c; st.d = d;
+        if (mode) st.viewMode = mode;
+        document.getElementById('sl-a').value = String(a);
+        document.getElementById('sl-b').value = String(b);
+        document.getElementById('sl-c').value = String(c);
+        document.getElementById('sl-d').value = String(d);
+        updateUI();
+      }
+
+      document.getElementById('pre-rr4').addEventListener('click', function () { setCells(40, 60, 10, 90, 'row'); });
+      document.getElementById('pre-rr1').addEventListener('click', function () { setCells(20, 80, 20, 80, 'row'); });
+      document.getElementById('pre-rare').addEventListener('click', function () { setCells(4, 196, 1, 199, 'diag'); });
+      document.getElementById('pre-screen').addEventListener('click', function () { setCells(45, 10, 5, 140, 'col'); });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+        if (term === 'rr' || term === 'ar') { st.viewMode = 'row'; updateUI(); }
+        else if (term === 'or') { st.viewMode = 'diag'; updateUI(); }
+        else if (term === 'sens_spec') { st.viewMode = 'col'; updateUI(); }
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

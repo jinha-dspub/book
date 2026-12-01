@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w03 혼합물 노출지수 (EI) · 독립작용 · TLV_mix 실험실</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span>용량 1.0 비커 누적 실험실 (상가작용 합산 vs 독립작용 개별 판정)</span>
+        <span class="embed-badge">Mixture EI Beaker Lab</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="혼합물 상가작용 노출지수 비커 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="kpi-grid">
+        <div class="kpi-box" id="kpi-ei-box">
+          <div class="kpi-label" id="kpi-ei-label">혼합물 EI = ∑(Cᵢ/Tᵢ)</div>
+          <div class="kpi-value" id="kpi-ei">1.05 (초과)</div>
+        </div>
+        <div class="kpi-box is-accent">
+          <div class="kpi-label">성분 C 허용상한 (C₃,max)</div>
+          <div class="kpi-value" id="kpi-c3max">25.0 ppm</div>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-box">
+          <div class="kpi-label">혼합물 TLV_mix (∑C/EI)</div>
+          <div class="kpi-value" id="kpi-tlvmix">100.0 ppm</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">독립작용 max(Cᵢ/Tᵢ)</div>
+          <div class="kpi-value" id="kpi-indep">0.50 (적합)</div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>작용 유형 전환</span></div>
+        <div class="toggle-row">
+          <button type="button" class="chip-btn accent active" id="mode-add">상가작용 (1개 비커 합산)</button>
+          <button type="button" class="chip-btn" id="mode-ind">독립작용 (개별 비커 판정)</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>물질 A (MEK, T₁ = 200 ppm)</span>
+          <span class="control-val" id="val-c1">50 ppm (0.25)</span>
+        </div>
+        <input type="range" id="sl-c1" min="0" max="240" step="5" value="50">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>물질 B (TCE, T₂ = 50 ppm)</span>
+          <span class="control-val" id="val-c2">25 ppm (0.50)</span>
+        </div>
+        <input type="range" id="sl-c2" min="0" max="60" step="1" value="25">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>물질 C (Xylene, T₃ = 100 ppm)</span>
+          <span class="control-val" id="val-c3">30 ppm (0.30)</span>
+        </div>
+        <input type="range" id="sl-c3" min="0" max="120" step="2" value="30">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>기출 프리셋</span></div>
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-q1">기출: 50·25·30 (1.05)</button>
+          <button type="button" class="chip-btn" id="pre-safe">적합: 40·15·20 (0.70)</button>
+          <button type="button" class="chip-btn" id="pre-ind">독립만 초과: 220·10·10</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        세 물질 모두 개별 기준(1.0) 미만이지만 상가작용으로 한 비커에 쌓으면 1.05로 넘칩니다!
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const T = [200, 50, 100];
+      const NAMES = ['A (MEK)', 'B (TCE)', 'C (Xylene)'];
+      const COLORS = [P.navyMid, P.navy4, P.accent];
+
+      const st = {
+        c: [50, 25, 30],
+        mode: 'add', // 'add' | 'ind'
+        litTerm: null
+      };
+
+      const sp = [
+        new window.IHPhysics.SpringValue(0.25, 85, 13),
+        new window.IHPhysics.SpringValue(0.50, 85, 13),
+        new window.IHPhysics.SpringValue(0.30, 85, 13)
+      ];
+
+      // Overflow droplets
+      const drops = [];
+      for (let i = 0; i < 18; i++) {
+        drops.push({ x: 0, y: 0, vx: 0, vy: 0, life: Math.random() });
+      }
+
+      function compute() {
+        const r = [st.c[0] / T[0], st.c[1] / T[1], st.c[2] / T[2]];
+        const ei = r[0] + r[1] + r[2];
+        const maxR = Math.max(r[0], r[1], r[2]);
+        const sumC = st.c[0] + st.c[1] + st.c[2];
+        const tlvMix = ei > 0 ? sumC / ei : 0;
+        const remain = Math.max(0, 1 - r[0] - r[1]);
+        const c3Max = remain * T[2];
+        const exceed = st.mode === 'add' ? ei > 1.0001 : maxR > 1.0001;
+        return { r, ei, maxR, sumC, tlvMix, remain, c3Max, exceed };
+      }
+
+      function updateUI() {
+        const m = compute();
+        sp[0].setTarget(m.r[0]);
+        sp[1].setTarget(m.r[1]);
+        sp[2].setTarget(m.r[2]);
+
+        document.getElementById('val-c1').textContent = st.c[0] + ' ppm (' + m.r[0].toFixed(2) + ')';
+        document.getElementById('val-c2').textContent = st.c[1] + ' ppm (' + m.r[1].toFixed(2) + ')';
+        document.getElementById('val-c3').textContent = st.c[2] + ' ppm (' + m.r[2].toFixed(2) + ')';
+
+        const eiBox = document.getElementById('kpi-ei-box');
+        eiBox.classList.remove('is-ok', 'is-danger');
+        eiBox.classList.add(m.exceed ? 'is-danger' : 'is-ok');
+
+        document.getElementById('kpi-ei-label').textContent =
+          st.mode === 'add' ? '상가작용 EI = ∑(Cᵢ/Tᵢ)' : '독립작용 판정 max(Cᵢ/Tᵢ)';
+        document.getElementById('kpi-ei').textContent =
+          (st.mode === 'add' ? m.ei.toFixed(2) : m.maxR.toFixed(2)) + (m.exceed ? ' (초과!)' : ' (적합)');
+
+        document.getElementById('kpi-c3max').textContent = m.c3Max.toFixed(1) + ' ppm';
+        document.getElementById('kpi-tlvmix').textContent = m.tlvMix.toFixed(1) + ' ppm';
+        document.getElementById('kpi-indep').textContent =
+          m.maxR.toFixed(2) + (m.maxR > 1.0001 ? ' (초과)' : ' (적합)');
+
+        document.getElementById('mode-add').classList.toggle('active', st.mode === 'add');
+        document.getElementById('mode-ind').classList.toggle('active', st.mode === 'ind');
+
+        const note = document.getElementById('insight-note');
+        if (st.mode === 'add') {
+          if (m.ei > 1.0001) {
+            note.textContent =
+              'A(' + m.r[0].toFixed(2) + ') + B(' + m.r[1].toFixed(2) + ') + C(' + m.r[2].toFixed(2) +
+              ') = ' + m.ei.toFixed(2) + ' > 1.0 → 용량 1.0 비커가 넘쳤습니다! A·B 유지 시 C는 최대 ' +
+              m.c3Max.toFixed(1) + ' ppm까지만 허용됩니다.';
+          } else {
+            note.textContent =
+              '상가 노출지수 EI = ' + m.ei.toFixed(2) + ' ≤ 1.0 (적합). ' +
+              'A·B가 ' + (m.r[0] + m.r[1]).toFixed(2) + '을 차지하므로 C는 최대 ' + m.c3Max.toFixed(1) +
+              ' ppm까지 여유가 있습니다.';
+          }
+        } else {
+          note.textContent =
+            '독립작용에서는 표적장기가 달라 합산하지 않고 개별 비커 중 최댓값(' + m.maxR.toFixed(2) +
+            ')이 1.0을 넘는지로 판정합니다 (' + (m.maxR > 1.0001 ? '초과' : '적합') + ').';
+        }
+      }
+
+      let lastTime = performance.now();
+      function frame(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        const rCur = [
+          Math.max(0, sp[0].step(dt)),
+          Math.max(0, sp[1].step(dt)),
+          Math.max(0, sp[2].step(dt))
+        ];
+        const eiCur = rCur[0] + rCur[1] + rCur[2];
+        const m = compute();
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        const padT = 36;
+        const padB = 46;
+        const maxScale = 1.5;
+        const plotH = h - padT - padB;
+        const yZero = padT + plotH;
+        const yOne = yZero - (1.0 / maxScale) * plotH;
+
+        // Horizontal scale lines
+        [0, 0.25, 0.5, 0.75, 1.0, 1.25].forEach(function (v) {
+          const yy = yZero - (v / maxScale) * plotH;
+          ctx.strokeStyle = v === 1.0 ? P.danger : P.grid;
+          ctx.lineWidth = v === 1.0 ? (st.litTerm === 'limit1' ? 3.2 : 2.0) : 1;
+          if (v === 1.0) ctx.setLineDash([7, 4]);
+          ctx.beginPath();
+          ctx.moveTo(46, yy);
+          ctx.lineTo(w - 20, yy);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.fillStyle = v === 1.0 ? P.danger : P.muted;
+          ctx.font = v === 1.0 ? 'bold 11px NanumGothic, sans-serif' : '10px NanumGothic, sans-serif';
+          ctx.fillText(v.toFixed(2), 10, yy + 4);
+        });
+
+        ctx.fillStyle = P.danger;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillText('기준선 1.0 (초과 경계)', w - 138, yOne - 7);
+
+        if (st.mode === 'add') {
+          // Single stacked beaker (left-center) + remaining headroom gauge (right)
+          const bkW = Math.min(130, w * 0.30);
+          const bkX = Math.max(66, w * 0.22);
+          const bkH = (1.0 / maxScale) * plotH;
+
+          // Draw stacked layers
+          let acc = 0;
+          for (let i = 0; i < 3; i++) {
+            const segH = (rCur[i] / maxScale) * plotH;
+            const yTop = yZero - ((acc + rCur[i]) / maxScale) * plotH;
+            ctx.fillStyle = COLORS[i];
+            ctx.globalAlpha = st.litTerm === 'ratio' || st.litTerm === 'ei' ? 0.92 : 0.80;
+            ctx.fillRect(bkX + 4, yTop, bkW - 8, segH);
+            ctx.globalAlpha = 1.0;
+
+            if (segH > 18) {
+              ctx.fillStyle = '#FFFFFF';
+              ctx.font = 'bold 11px NanumGothic, sans-serif';
+              ctx.fillText(NAMES[i] + ': ' + rCur[i].toFixed(2), bkX + 10, yTop + segH / 2 + 4);
+            }
+            acc += rCur[i];
+          }
+
+          // Beaker glass walls (height = 1.0 mark)
+          ctx.strokeStyle = eiCur > 1.0 ? P.danger : P.navy;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(bkX, yOne - 4);
+          ctx.lineTo(bkX, yZero);
+          ctx.lineTo(bkX + bkW, yZero);
+          ctx.lineTo(bkX + bkW, yOne - 4);
+          ctx.stroke();
+
+          // Overflow droplets animation if EI > 1.0
+          if (eiCur > 1.005) {
+            ctx.fillStyle = P.danger;
+            for (let i = 0; i < drops.length; i++) {
+              const d = drops[i];
+              d.life += dt * 1.4;
+              if (d.life >= 1) {
+                d.life = 0;
+                const side = i % 2 === 0 ? -1 : 1;
+                d.x = side < 0 ? bkX : bkX + bkW;
+                d.y = yOne;
+                d.vx = side * (16 + Math.random() * 22);
+                d.vy = -12 - Math.random() * 18;
+              }
+              const px = d.x + d.vx * d.life;
+              const py = d.y + d.vy * d.life + 140 * d.life * d.life;
+              ctx.globalAlpha = 1 - d.life;
+              ctx.beginPath();
+              ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+          }
+
+          // Label under beaker
+          ctx.fillStyle = eiCur > 1.0 ? P.danger : P.navy;
+          ctx.font = 'bold 12px NanumGothic, sans-serif';
+          ctx.fillText('상가 비커 EI = ' + eiCur.toFixed(2), bkX + 4, yZero + 22);
+
+          // Right side: Remaining headroom bar for C3,max
+          const rx = bkX + bkW + Math.min(64, w * 0.12);
+          const rw = Math.min(115, w - rx - 24);
+          if (rw > 60) {
+            const usedAB = rCur[0] + rCur[1];
+            const remH = (Math.max(0, 1 - usedAB) / maxScale) * plotH;
+            const abH = (Math.min(1.4, usedAB) / maxScale) * plotH;
+
+            ctx.fillStyle = 'rgba(43, 106, 143, 0.25)';
+            ctx.fillRect(rx, yZero - abH, rw, abH);
+
+            if (remH > 2) {
+              ctx.fillStyle = 'rgba(30, 107, 82, 0.22)';
+              ctx.fillRect(rx, yOne, rw, remH);
+              ctx.strokeStyle = P.ok;
+              ctx.lineWidth = 1.8;
+              ctx.setLineDash([4, 3]);
+              ctx.strokeRect(rx, yOne, rw, remH);
+              ctx.setLineDash([]);
+            }
+
+            ctx.fillStyle = P.navy;
+            ctx.font = 'bold 11px NanumGothic, sans-serif';
+            ctx.fillText('C₃ 여유 상한', rx + 6, yOne - 22);
+            ctx.fillStyle = m.c3Max > 0 ? P.ok : P.danger;
+            ctx.fillText(m.c3Max.toFixed(1) + ' ppm', rx + 6, yOne - 7);
+            ctx.fillStyle = P.muted;
+            ctx.font = '10px NanumGothic, sans-serif';
+            ctx.fillText('A+B=' + usedAB.toFixed(2), rx + 6, yZero + 20);
+          }
+        } else {
+          // Independent action: 3 separate beakers!
+          const availW = w - 90;
+          const slotW = availW / 3;
+          const bkW = Math.min(92, slotW - 22);
+
+          for (let i = 0; i < 3; i++) {
+            const bx = 64 + i * slotW + (slotW - bkW) / 2;
+            const segH = (rCur[i] / maxScale) * plotH;
+            const yTop = yZero - segH;
+
+            ctx.fillStyle = rCur[i] > 1.0 ? P.danger : COLORS[i];
+            ctx.globalAlpha = 0.82;
+            ctx.fillRect(bx + 3, yTop, bkW - 6, segH);
+            ctx.globalAlpha = 1;
+
+            ctx.strokeStyle = rCur[i] > 1.0 ? P.danger : P.navy;
+            ctx.lineWidth = 2.6;
+            ctx.beginPath();
+            ctx.moveTo(bx, yOne - 4);
+            ctx.lineTo(bx, yZero);
+            ctx.lineTo(bx + bkW, yZero);
+            ctx.lineTo(bx + bkW, yOne - 4);
+            ctx.stroke();
+
+            ctx.fillStyle = P.navy;
+            ctx.font = 'bold 11px NanumGothic, sans-serif';
+            ctx.fillText(NAMES[i], bx + 4, yZero + 18);
+            ctx.fillStyle = rCur[i] > 1.0 ? P.danger : P.muted;
+            ctx.fillText(rCur[i].toFixed(2), bx + 4, yZero + 33);
+          }
+        }
+
+        // Bottom summary
+        ctx.fillStyle = st.litTerm === 'tlvmix' || st.litTerm === 'weight' ? P.accent : P.muted;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillText('농도합 ∑Cᵢ = ' + m.sumC.toFixed(0) + ' ppm  |  혼합물 TLV_mix = ∑Cᵢ / EI = ' + m.tlvMix.toFixed(1) + ' ppm', 46, 20);
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('sl-c1').addEventListener('input', function (e) { st.c[0] = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-c2').addEventListener('input', function (e) { st.c[1] = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-c3').addEventListener('input', function (e) { st.c[2] = parseFloat(e.target.value); updateUI(); });
+
+      document.getElementById('mode-add').addEventListener('click', function () { st.mode = 'add'; updateUI(); });
+      document.getElementById('mode-ind').addEventListener('click', function () { st.mode = 'ind'; updateUI(); });
+
+      function setPreset(c1, c2, c3, mode) {
+        st.c = [c1, c2, c3];
+        st.mode = mode;
+        document.getElementById('sl-c1').value = String(c1);
+        document.getElementById('sl-c2').value = String(c2);
+        document.getElementById('sl-c3').value = String(c3);
+        updateUI();
+      }
+
+      document.getElementById('pre-q1').addEventListener('click', function () { setPreset(50, 25, 30, 'add'); });
+      document.getElementById('pre-safe').addEventListener('click', function () { setPreset(40, 15, 20, 'add'); });
+      document.getElementById('pre-ind').addEventListener('click', function () { setPreset(220, 10, 10, 'ind'); });
+
+      window.IHPhysics.listenHighlightTerm(function (term) { st.litTerm = term; });
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w05 자극성 가스 수용성별 도달 부위 · 석면 종횡비 · 흡입량</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span id="canvas-title">기도 단면: 수용성 높으면 코(상기도) 즉시 흡수 vs 낮으면 폐포 깊숙이 침투!</span>
+        <span class="embed-badge">Airway Solubility &amp; Asbestos Lab</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="자극성 가스 수용성 침투 깊이 및 석면 종횡비 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="control-group">
+        <div class="control-label"><span>실험실 탭 전환</span></div>
+        <div class="toggle-row">
+          <button type="button" class="chip-btn accent active" id="tab-gas">① 가스 수용성 침투 깊이</button>
+          <button type="button" class="chip-btn" id="tab-asb">② 석면 종횡비 AR &amp; 흡입량</button>
+        </div>
+      </div>
+
+      <div id="panel-gas">
+        <div class="kpi-grid">
+          <div class="kpi-box" id="kpi-zone-box">
+            <div class="kpi-label">주요 도달·손상 부위</div>
+            <div class="kpi-value" id="kpi-zone">종말기관지·폐포</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">초기 경고 자극(냄새·따가움)</div>
+            <div class="kpi-value" id="kpi-warn">약함 (지연 폐부종!)</div>
+          </div>
+        </div>
+
+        <div class="control-group" style="margin-top:8px">
+          <div class="control-label">
+            <span>가스 수용성 (Water Solubility)</span>
+            <span class="control-val" id="val-sol">15% (낮음 · 포스겐/NO₂)</span>
+          </div>
+          <input type="range" id="sl-sol" min="5" max="98" step="1" value="15">
+        </div>
+
+        <div class="control-group" style="margin-top:8px">
+          <div class="control-label"><span>대표 자극성 가스 프리셋</span></div>
+          <div class="preset-row">
+            <button type="button" class="chip-btn" id="g-nh3">암모니아·HCl (고)</button>
+            <button type="button" class="chip-btn" id="g-cl2">염소·불소 (중)</button>
+            <button type="button" class="chip-btn accent" id="g-no2">이산화질소·포스겐 (저)</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="panel-asb" hidden>
+        <div class="kpi-grid">
+          <div class="kpi-box" id="kpi-ar-box">
+            <div class="kpi-label">석면 종횡비 AR = L / d</div>
+            <div class="kpi-value" id="kpi-ar">12.0 : 1 (계수 대상!)</div>
+          </div>
+          <div class="kpi-box is-accent">
+            <div class="kpi-label">8시간 흡입량 (C × Q × t)</div>
+            <div class="kpi-value" id="kpi-dose">100.0 mg</div>
+          </div>
+        </div>
+
+        <div class="control-group" style="margin-top:8px">
+          <div class="control-label">
+            <span>섬유 길이 L (기준 ≥ 5 μm)</span>
+            <span class="control-val" id="val-len">12.0 μm</span>
+          </div>
+          <input type="range" id="sl-len" min="1.0" max="20.0" step="0.5" value="12.0">
+        </div>
+
+        <div class="control-group" style="margin-top:6px">
+          <div class="control-label">
+            <span>섬유 직경 d (유해 &lt; 1.5 μm)</span>
+            <span class="control-val" id="val-dia">1.0 μm</span>
+          </div>
+          <input type="range" id="sl-dia" min="0.2" max="4.0" step="0.1" value="1.0">
+        </div>
+
+        <div class="control-group" style="margin-top:6px">
+          <div class="control-label">
+            <span>가스 농도 C (mg/m³) · 흡기량 Q (L/h)</span>
+            <span class="control-val" id="val-cq">10 mg/m³ · 1,250 L/h</span>
+          </div>
+          <input type="range" id="sl-c" min="2" max="30" step="1" value="10">
+          <input type="range" id="sl-q" min="800" max="2000" step="50" value="1250">
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        수용성이 낮은 포스겐·NO₂·오존은 코 점막에 거의 녹지 않아 무자극으로 폐포까지 깊숙이 침투해 지연성 폐부종을 일으킵니다!
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        tab: 'gas', // 'gas' | 'asb'
+        sol: 15,    // 5..98 %
+        len: 12.0,  // um
+        dia: 1.0,   // um
+        c: 10,      // mg/m3
+        q: 1250,    // L/h
+        litTerm: null
+      };
+
+      // Gas molecules drifting down airway
+      const mols = [];
+      for (let i = 0; i < 48; i++) {
+        mols.push({
+          depth: Math.random(),
+          offset: (Math.random() - 0.5) * 2,
+          absorbed: false,
+          absorbAt: 0.9,
+          speed: 0.25 + Math.random() * 0.22
+        });
+      }
+
+      function classifyGas(sol) {
+        if (sol >= 70) {
+          return {
+            tier: 'upper',
+            zone: '상기도 (코·인두)',
+            warn: '매우 강함 (즉시 대피)',
+            cls: 'is-ok',
+            examples: '암모니아(NH₃), 염화수소(HCl), 아황산가스(SO₂), 크롬산'
+          };
+        }
+        if (sol >= 35) {
+          return {
+            tier: 'mid',
+            zone: '상기도 + 기관지',
+            warn: '중간 (기침·기관지 자극)',
+            cls: 'is-accent',
+            examples: '염소(Cl₂), 불소(F₂), 브롬(Br₂), 요오드(I₂)'
+          };
+        }
+        return {
+          tier: 'deep',
+          zone: '종말기관지·폐포',
+          warn: '약함 (지연 폐부종 위험!)',
+          cls: 'is-danger',
+          examples: '이산화질소(NO₂), 포스겐(COCl₂), 오존(O₃)'
+        };
+      }
+
+      function updateUI() {
+        document.getElementById('tab-gas').classList.toggle('active', st.tab === 'gas');
+        document.getElementById('tab-asb').classList.toggle('active', st.tab === 'asb');
+        document.getElementById('panel-gas').hidden = st.tab !== 'gas';
+        document.getElementById('panel-asb').hidden = st.tab !== 'asb';
+        document.getElementById('canvas-title').textContent =
+          st.tab === 'gas'
+            ? '기도 단면: 수용성 높으면 코(상기도) 즉시 흡수 vs 낮으면 폐포 깊숙이 침투!'
+            : '위상차현미경(PCM) 석면 섬유 종횡비 판정기 (L ≥ 5 μm & AR = L/d > 3)';
+
+        const g = classifyGas(st.sol);
+        document.getElementById('val-sol').textContent =
+          st.sol + '% (' + (g.tier === 'upper' ? '높음' : (g.tier === 'mid' ? '중간' : '낮음')) + ')';
+        document.getElementById('kpi-zone').textContent = g.zone;
+        document.getElementById('kpi-warn').textContent = g.warn;
+
+        const zbox = document.getElementById('kpi-zone-box');
+        zbox.classList.remove('is-ok', 'is-accent', 'is-danger');
+        zbox.classList.add(g.cls);
+
+        const ar = st.len / st.dia;
+        const isAsb = st.len >= 5.0 && ar > 3.0;
+        const isThin = st.dia < 1.5;
+        const dose = st.c * (st.q / 1000) * 8;
+
+        document.getElementById('val-len').textContent = st.len.toFixed(1) + ' μm';
+        document.getElementById('val-dia').textContent = st.dia.toFixed(1) + ' μm';
+        document.getElementById('val-cq').textContent = st.c + ' mg/m³ · ' + st.q + ' L/h';
+        document.getElementById('kpi-ar').textContent =
+          ar.toFixed(1) + ':1 ' + (isAsb ? '(계수 대상!)' : '(비대상)');
+        document.getElementById('kpi-dose').textContent = dose.toFixed(1) + ' mg';
+
+        const abox = document.getElementById('kpi-ar-box');
+        abox.classList.remove('is-ok', 'is-danger');
+        abox.classList.add(isAsb ? 'is-danger' : 'is-ok');
+
+        const note = document.getElementById('insight-note');
+        if (st.tab === 'gas') {
+          note.textContent =
+            '수용성 ' + st.sol + '% → 주 도달 부위: ' + g.zone + '. 대표 물질: ' + g.examples + '.';
+        } else {
+          note.textContent =
+            '길이 ' + st.len.toFixed(1) + ' μm (' + (st.len >= 5 ? '≥5 충족' : '<5 미달') + '), ' +
+            '종횡비 ' + ar.toFixed(1) + ' (' + (ar > 3 ? '>3 충족' : '≤3 미달') + '), ' +
+            '직경 ' + st.dia.toFixed(1) + ' μm (' + (isThin ? '<1.5 폐포 침투 위험' : '≥1.5 굵음') + '). ' +
+            '8시간 흡입량 = ' + st.c + '×' + (st.q / 1000).toFixed(2) + '×8 = ' + dose.toFixed(1) + ' mg.';
+        }
+      }
+
+      function drawGasAirway(ctx, w, h, dt) {
+        const g = classifyGas(st.sol);
+        const cx = w * 0.36;
+        const topY = 34;
+        const botY = h - 32;
+        const totalH = botY - topY;
+
+        const yUpperEnd = topY + totalH * 0.28;
+        const yMidEnd = topY + totalH * 0.62;
+
+        // Zone background bands on right side
+        const infoX = w * 0.58;
+        const infoW = w - infoX - 18;
+        const zones = [
+          { y0: topY, y1: yUpperEnd, title: '상기도 (비강·인두)', sub: 'NH₃ · HCl · SO₂', active: g.tier === 'upper', col: P.ok },
+          { y0: yUpperEnd, y1: yMidEnd, title: '기관 · 기관지', sub: 'Cl₂ · F₂ · Br₂', active: g.tier === 'mid', col: P.accent },
+          { y0: yMidEnd, y1: botY, title: '종말기관지 · 폐포', sub: 'NO₂ · 포스겐 · O₃', active: g.tier === 'deep', col: P.danger }
+        ];
+
+        zones.forEach(function (z) {
+          ctx.fillStyle = z.active ? 'rgba(18,53,79,0.08)' : 'rgba(238,245,250,0.45)';
+          ctx.fillRect(infoX, z.y0 + 3, infoW, z.y1 - z.y0 - 6);
+          ctx.strokeStyle = z.active ? z.col : P.grid;
+          ctx.lineWidth = z.active ? 2.2 : 1;
+          ctx.strokeRect(infoX, z.y0 + 3, infoW, z.y1 - z.y0 - 6);
+
+          ctx.fillStyle = z.active ? z.col : P.navy;
+          ctx.font = 'bold 11px NanumGothic, sans-serif';
+          ctx.fillText(z.title, infoX + 8, z.y0 + 22);
+          ctx.fillStyle = P.muted;
+          ctx.font = '10px NanumGothic, sans-serif';
+          ctx.fillText(z.sub, infoX + 8, z.y0 + 38);
+        });
+
+        // Draw anatomical airway silhouette (nasal cavity -> trachea -> bronchi -> alveoli)
+        // Upper nasal cavity
+        ctx.fillStyle = g.tier === 'upper' ? 'rgba(30,107,82,0.18)' : P.tint;
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(cx, topY + (yUpperEnd - topY) * 0.5, 44, (yUpperEnd - topY) * 0.45, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Trachea & bronchi
+        ctx.fillStyle = g.tier === 'mid' ? 'rgba(192,86,33,0.18)' : P.tint;
+        ctx.fillRect(cx - 18, yUpperEnd - 4, 36, yMidEnd - yUpperEnd + 8);
+        ctx.strokeRect(cx - 18, yUpperEnd - 4, 36, yMidEnd - yUpperEnd + 8);
+
+        // Two bronchi branches into alveoli clusters
+        const alvY = yMidEnd + (botY - yMidEnd) * 0.52;
+        const leftLobeX = cx - 54;
+        const rightLobeX = cx + 54;
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 10;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(cx - 6, yMidEnd);
+        ctx.lineTo(leftLobeX, alvY);
+        ctx.moveTo(cx + 6, yMidEnd);
+        ctx.lineTo(rightLobeX, alvY);
+        ctx.stroke();
+        ctx.strokeStyle = P.tint;
+        ctx.lineWidth = 6;
+        ctx.stroke();
+
+        // Alveoli grape clusters
+        const alvFill = g.tier === 'deep' ? 'rgba(180,84,78,0.28)' : 'rgba(201,220,234,0.5)';
+        const alvStroke = g.tier === 'deep' ? P.danger : P.navyMid;
+        [leftLobeX, rightLobeX].forEach(function (lx) {
+          const offsets = [[-16, -8], [16, -8], [-22, 12], [0, 18], [22, 12], [0, -14]];
+          offsets.forEach(function (o) {
+            ctx.beginPath();
+            ctx.arc(lx + o[0], alvY + o[1], 14, 0, Math.PI * 2);
+            ctx.fillStyle = alvFill;
+            ctx.fill();
+            ctx.strokeStyle = alvStroke;
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+          });
+        });
+
+        // Absorption penetration depth determined inversely by solubility
+        const maxPen = 1.0 - (st.sol / 105) * 0.85; // high sol -> ~0.18 (nasal), low sol -> ~0.96 (alveoli)
+
+        for (let i = 0; i < mols.length; i++) {
+          const mp = mols[i];
+          mp.depth += dt * mp.speed;
+          const stopDepth = Math.min(0.96, maxPen * (0.7 + 0.45 * ((i % 7) / 6)));
+
+          if (mp.depth > stopDepth + 0.16) {
+            mp.depth = 0;
+            mp.offset = (Math.random() - 0.5) * 2;
+          }
+
+          const d = Math.min(mp.depth, stopDepth);
+          const absorbed = mp.depth >= stopDepth;
+
+          let px = cx;
+          let py = topY + d * totalH;
+
+          if (d < 0.28) {
+            px = cx + mp.offset * 28;
+          } else if (d < 0.62) {
+            px = cx + mp.offset * 12;
+          } else {
+            const f = (d - 0.62) / 0.38;
+            const side = mp.offset >= 0 ? 1 : -1;
+            px = cx + side * f * 54 + mp.offset * 12;
+          }
+
+          ctx.beginPath();
+          ctx.arc(px, py, absorbed ? 4.2 : 3.0, 0, Math.PI * 2);
+          ctx.fillStyle = absorbed
+            ? (d < 0.28 ? P.ok : (d < 0.62 ? P.accent : P.danger))
+            : P.navyMid;
+          ctx.globalAlpha = absorbed ? 0.9 : 0.72;
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        // Top callout
+        ctx.fillStyle = st.litTerm === 'sol' ? P.accent : P.navy;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText('수용성 ' + st.sol + '% → 평균 침투 깊이 ' + Math.round(maxPen * 100) + '%', 20, 20);
+      }
+
+      function drawAsbestos(ctx, w, h) {
+        const ar = st.len / st.dia;
+        const okLen = st.len >= 5.0;
+        const okAR = ar > 3.0;
+        const okDia = st.dia < 1.5;
+        const isCounted = okLen && okAR;
+
+        const cx = w * 0.48;
+        const cy = h * 0.48;
+        const r = Math.min(w, h) * 0.36;
+
+        // PCM Microscope circular reticle (Walton-Beckett graticule)
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fillStyle = '#F5F9FC';
+        ctx.fill();
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+
+        // Crosshairs & 5 um reference circle
+        ctx.strokeStyle = P.grid;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(cx - r, cy);
+        ctx.lineTo(cx + r, cy);
+        ctx.moveTo(cx, cy - r);
+        ctx.lineTo(cx, cy + r);
+        ctx.stroke();
+
+        // Scale: 20 um spans 1.5 * r
+        const pxPerUm = (r * 1.45) / 20;
+
+        // 5 um threshold reference bar at bottom of reticle
+        const ref5 = 5 * pxPerUm;
+        ctx.strokeStyle = st.litTerm === 'len5' ? P.accent : P.navyMid;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(cx - ref5 / 2, cy + r * 0.62);
+        ctx.lineTo(cx + ref5 / 2, cy + r * 0.62);
+        ctx.stroke();
+        ctx.fillStyle = P.navyMid;
+        ctx.font = 'bold 10px NanumGothic, sans-serif';
+        ctx.fillText('기준 5 μm', cx - 22, cy + r * 0.62 + 14);
+
+        // Draw fiber scaled accurately
+        const fLenPx = st.len * pxPerUm;
+        const fDiaPx = Math.max(3, st.dia * pxPerUm);
+        const fCol = isCounted ? P.danger : P.ok;
+
+        ctx.save();
+        ctx.translate(cx, cy - 8);
+        ctx.rotate(-0.18);
+        ctx.fillStyle = fCol;
+        ctx.fillRect(-fLenPx / 2, -fDiaPx / 2, fLenPx, fDiaPx);
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(-fLenPx / 2, -fDiaPx / 2, fLenPx, fDiaPx);
+        ctx.restore();
+
+        // Dimension labels
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = fCol;
+        ctx.fillText(
+          'L = ' + st.len.toFixed(1) + ' μm,  d = ' + st.dia.toFixed(1) + ' μm  →  AR = ' + ar.toFixed(1) + ':1',
+          20, 22
+        );
+
+        // 3 checklist pills at bottom
+        const pills = [
+          { txt: 'L ≥ 5 μm: ' + (okLen ? '충족' : '미달'), ok: okLen },
+          { txt: 'AR > 3: ' + (okAR ? '충족' : '미달'), ok: okAR },
+          { txt: 'd < 1.5 μm: ' + (okDia ? '폐포침투' : '굵음'), ok: okDia }
+        ];
+        const pw = (w - 48) / 3;
+        pills.forEach(function (pl, i) {
+          const px = 16 + i * (pw + 8);
+          const py = h - 30;
+          ctx.fillStyle = pl.ok ? 'rgba(180,84,78,0.16)' : 'rgba(30,107,82,0.14)';
+          ctx.fillRect(px, py, pw, 22);
+          ctx.strokeStyle = pl.ok ? P.danger : P.ok;
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(px, py, pw, 22);
+          ctx.fillStyle = pl.ok ? P.danger : P.ok;
+          ctx.font = 'bold 10px NanumGothic, sans-serif';
+          ctx.fillText(pl.txt, px + 8, py + 15);
+        });
+      }
+
+      let lastTime = performance.now();
+      function frame(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        if (st.tab === 'gas') drawGasAirway(ctx, w, h, dt);
+        else drawAsbestos(ctx, w, h);
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('tab-gas').addEventListener('click', function () { st.tab = 'gas'; updateUI(); });
+      document.getElementById('tab-asb').addEventListener('click', function () { st.tab = 'asb'; updateUI(); });
+
+      document.getElementById('sl-sol').addEventListener('input', function (e) { st.sol = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('g-nh3').addEventListener('click', function () { st.sol = 92; document.getElementById('sl-sol').value = '92'; updateUI(); });
+      document.getElementById('g-cl2').addEventListener('click', function () { st.sol = 52; document.getElementById('sl-sol').value = '52'; updateUI(); });
+      document.getElementById('g-no2').addEventListener('click', function () { st.sol = 15; document.getElementById('sl-sol').value = '15'; updateUI(); });
+
+      document.getElementById('sl-len').addEventListener('input', function (e) { st.len = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-dia').addEventListener('input', function (e) { st.dia = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-c').addEventListener('input', function (e) { st.c = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-q').addEventListener('input', function (e) { st.q = parseFloat(e.target.value); updateUI(); });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+        if (term === 'ar' || term === 'len5' || term === 'inhale') {
+          st.tab = 'asb';
+          updateUI();
+        } else if (term === 'sol') {
+          st.tab = 'gas';
+          updateUI();
+        }
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w11 생물학적 반감기 · 크레아티닌 보정 · 와이프 기준</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span>COHb(4h) vs 혈중 납(30일) 반감기 감쇠 &amp; 크레아티닌·와이프 실험실</span>
+        <span class="embed-badge">Canvas BEI Decay Lab</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="COHb와 혈중 납 반감기 감쇠 곡선 및 소변 크레아티닌 보정 게이지"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="kpi-grid">
+        <div class="kpi-box is-accent" id="kpi-cohb-box">
+          <div class="kpi-label">COHb 잔류 (T½=4h)</div>
+          <div class="kpi-value" id="kpi-cohb">95.8%</div>
+        </div>
+        <div class="kpi-box is-ok">
+          <div class="kpi-label">혈중 납 잔류 (T½=30일)</div>
+          <div class="kpi-value" id="kpi-pb">100.0%</div>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-box" id="kpi-cr-box">
+          <div class="kpi-label">크레아티닌 보정농도</div>
+          <div class="kpi-value" id="kpi-cr">500 μg/g Cr</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">표면 와이프 기준 (100cm²)</div>
+          <div class="kpi-value" id="kpi-wipe">500 μg</div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>작업 종료 후 채혈 경과시간 t</span>
+          <span class="control-val" id="val-t">0.25 h (15분)</span>
+        </div>
+        <input type="range" id="sl-t" min="0" max="24" step="0.25" value="0.25">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>소변 대사산물 측정농도 C측정</span>
+          <span class="control-val" id="val-cu">400 μg/L</span>
+        </div>
+        <input type="range" id="sl-cu" min="100" max="1000" step="20" value="400">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>소변 크레아티닌 Cr (유효 0.3~3.4)</span>
+          <span class="control-val" id="val-cr">0.80 g/L</span>
+        </div>
+        <input type="range" id="sl-cr" min="0.10" max="4.20" step="0.05" value="0.80">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>공기 중 8h TWA (와이프 환산용)</span>
+          <span class="control-val" id="val-twa">0.05 mg/m³</span>
+        </div>
+        <input type="range" id="sl-twa" min="0.01" max="0.50" step="0.01" value="0.05">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>빠른 프리셋</span></div>
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-15m">COHb 적정(15분)</button>
+          <button type="button" class="chip-btn" id="pre-8h">8시간 지연(25%!)</button>
+          <button type="button" class="chip-btn" id="pre-dilute">과희석 Cr 0.20</button>
+          <button type="button" class="chip-btn" id="pre-conc">과농축 Cr 3.80</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        반감기가 짧은 COHb(4시간)는 8시간만 지나도 25%로 떨어져 퇴근 직후 15분 내 채혈이 필수지만, 납(30일)은 99% 이상 유지돼 수시 채혈이 가능합니다.
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        t: 0.25,
+        cu: 400,
+        cr: 0.80,
+        twa: 0.05,
+        litTerm: null
+      };
+
+      const spT = new window.IHPhysics.SpringValue(0.25, 95, 14);
+      const spCr = new window.IHPhysics.SpringValue(0.80, 95, 14);
+
+      function compute() {
+        const remCohb = Math.pow(0.5, st.t / 4.0) * 100;
+        const remPb = Math.pow(0.5, st.t / 720.0) * 100;
+        const corr = st.cu / Math.max(0.05, st.cr);
+        const crValid = st.cr >= 0.30 && st.cr <= 3.40;
+        const crStatus = st.cr < 0.30 ? '과희석(폐기·재채취)' : (st.cr > 3.40 ? '과농축(폐기·재채취)' : '유효 시료');
+        const wipeUg = st.twa * 10 * 1000;
+        return { remCohb, remPb, corr, crValid, crStatus, wipeUg };
+      }
+
+      function updateUI() {
+        const res = compute();
+        spT.setTarget(st.t);
+        spCr.setTarget(st.cr);
+
+        const mins = Math.round(st.t * 60);
+        document.getElementById('val-t').textContent =
+          st.t < 1 ? st.t.toFixed(2) + ' h (' + mins + '분)' : st.t.toFixed(2) + ' h';
+        document.getElementById('val-cu').textContent = st.cu.toFixed(0) + ' μg/L';
+        document.getElementById('val-cr').textContent = st.cr.toFixed(2) + ' g/L';
+        document.getElementById('val-twa').textContent = st.twa.toFixed(2) + ' mg/m³';
+
+        const cohbBox = document.getElementById('kpi-cohb-box');
+        cohbBox.classList.remove('is-ok', 'is-accent', 'is-danger');
+        if (st.t <= 0.25) cohbBox.classList.add('is-ok');
+        else if (st.t <= 4.0) cohbBox.classList.add('is-accent');
+        else cohbBox.classList.add('is-danger');
+        document.getElementById('kpi-cohb').textContent = res.remCohb.toFixed(1) + '%';
+        document.getElementById('kpi-pb').textContent = res.remPb.toFixed(1) + '%';
+
+        const crBox = document.getElementById('kpi-cr-box');
+        crBox.classList.remove('is-ok', 'is-danger');
+        crBox.classList.add(res.crValid ? 'is-ok' : 'is-danger');
+        document.getElementById('kpi-cr').textContent =
+          res.crValid ? res.corr.toFixed(0) + ' μg/g Cr' : '부적합 (' + res.corr.toFixed(0) + ')';
+
+        document.getElementById('kpi-wipe').textContent = res.wipeUg.toFixed(0) + ' μg';
+
+        const note = document.getElementById('insight-note');
+        if (!res.crValid) {
+          note.textContent =
+            '크레아티닌 ' + st.cr.toFixed(2) + ' g/L → ' + res.crStatus + '! 유효 범위(0.3~3.4 g/L)를 벗어나면 보정 오차가 커져 소변 시료를 재채취해야 합니다.';
+        } else if (st.t > 0.25) {
+          note.textContent =
+            '종료 후 ' + st.t.toFixed(2) + '시간 경과: COHb는 ' + res.remCohb.toFixed(1) + '%만 남아 ' +
+            (100 - res.remCohb).toFixed(1) + '%가 소실! 반면 혈중 납은 ' + res.remPb.toFixed(1) + '%로 거의 그대로입니다.';
+        } else {
+          note.textContent =
+            '작업 종료 15분 이내 채혈: COHb ' + res.remCohb.toFixed(1) + '% 유지(냉동 금지, 2~8℃ 냉장). 와이프 기준 = TWA×10 m³/100 cm² = ' + res.wipeUg.toFixed(0) + ' μg/100 cm².';
+        }
+      }
+
+      let lastTime = performance.now();
+      function frame(now) {
+        const dt = (now - lastTime) / 1000;
+        lastTime = now;
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        const curT = Math.max(0, Math.min(24, spT.step(dt)));
+        const curCr = Math.max(0.1, Math.min(4.2, spCr.step(dt)));
+        const res = compute();
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        // === TOP SECTION: Dual Half-Life Decay Curves (0..24 h) ===
+        const padL = 48;
+        const padR = 24;
+        const topY = 28;
+        const plotH = Math.max(130, Math.round(h * 0.48));
+        const plotW = Math.max(180, w - padL - padR);
+        const plotBot = topY + plotH;
+
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = st.litTerm === 'halflife' ? P.accent : P.navy;
+        ctx.fillText('① 생물학적 반감기 감쇠: (1/2)^(t / T½)  [작업 종료 후 경과시간 0~24h]', padL, 18);
+
+        // Plot background & grid
+        ctx.fillStyle = P.surface;
+        ctx.fillRect(padL, topY, plotW, plotH);
+        ctx.strokeStyle = P.grid;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(padL, topY, plotW, plotH);
+
+        // Horizontal grid lines (0, 25, 50, 75, 100%)
+        [0, 25, 50, 75, 100].forEach(function (pct) {
+          const y = plotBot - (pct / 100) * plotH;
+          ctx.beginPath();
+          ctx.moveTo(padL, y);
+          ctx.lineTo(padL + plotW, y);
+          ctx.strokeStyle = pct === 50 ? 'rgba(192,86,33,0.35)' : P.grid;
+          ctx.setLineDash(pct === 50 ? [4, 4] : []);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = P.muted;
+          ctx.font = '10px NanumGothic, sans-serif';
+          ctx.textAlign = 'right';
+          ctx.fillText(pct + '%', padL - 6, y + 3);
+        });
+
+        // Vertical grid lines (0, 4, 8, 12, 16, 20, 24h)
+        [0, 4, 8, 12, 16, 20, 24].forEach(function (hr) {
+          const x = padL + (hr / 24) * plotW;
+          ctx.beginPath();
+          ctx.moveTo(x, topY);
+          ctx.lineTo(x, plotBot);
+          ctx.strokeStyle = P.grid;
+          ctx.stroke();
+          ctx.fillStyle = P.muted;
+          ctx.font = '10px NanumGothic, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(hr + 'h', x, plotBot + 14);
+        });
+        ctx.textAlign = 'left';
+
+        // 15-minute COHb sampling green zone
+        const win15W = Math.max(4, (0.25 / 24) * plotW);
+        ctx.fillStyle = 'rgba(30, 107, 82, 0.20)';
+        ctx.fillRect(padL, topY, win15W + 4, plotH);
+
+        // Blood Lead (T1/2 = 30 days = 720h) curve
+        ctx.beginPath();
+        for (let i = 0; i <= 80; i++) {
+          const hr = (i / 80) * 24;
+          const pct = Math.pow(0.5, hr / 720.0);
+          const x = padL + (hr / 24) * plotW;
+          const y = plotBot - pct * plotH;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = P.navyMid;
+        ctx.lineWidth = st.litTerm === 'halflife' ? 3.5 : 2.6;
+        ctx.stroke();
+
+        // COHb (T1/2 = 4h) curve
+        ctx.beginPath();
+        for (let i = 0; i <= 120; i++) {
+          const hr = (i / 120) * 24;
+          const pct = Math.pow(0.5, hr / 4.0);
+          const x = padL + (hr / 24) * plotW;
+          const y = plotBot - pct * plotH;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = P.accent;
+        ctx.lineWidth = st.litTerm === 'halflife' ? 3.8 : 3.0;
+        ctx.stroke();
+
+        // Curve direct legends
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navyMid;
+        ctx.fillText('혈중 납 (T½ ≈ 30일 → 수시 채혈)', padL + plotW * 0.44, topY + 18);
+        ctx.fillStyle = P.accent;
+        ctx.fillText('COHb (T½ ≈ 4h → 종료 15분 내 채혈)', padL + plotW * 0.25, topY + plotH * 0.52);
+
+        // Active elapsed-time cursor
+        const curX = padL + (curT / 24) * plotW;
+        const cohbFrac = Math.pow(0.5, curT / 4.0);
+        const pbFrac = Math.pow(0.5, curT / 720.0);
+        const cohbY = plotBot - cohbFrac * plotH;
+        const pbY = plotBot - pbFrac * plotH;
+
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(curX, topY);
+        ctx.lineTo(curX, plotBot);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Dots on curves
+        ctx.beginPath();
+        ctx.arc(curX, pbY, 5.5, 0, Math.PI * 2);
+        ctx.fillStyle = P.navyMid;
+        ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(curX, cohbY, 6, 0, Math.PI * 2);
+        ctx.fillStyle = P.accent;
+        ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Callout pill next to COHb dot
+        const labelRight = curX < padL + plotW * 0.65;
+        const tx = labelRight ? curX + 10 : curX - 110;
+        ctx.fillStyle = 'rgba(255,255,255,0.92)';
+        ctx.fillRect(tx, Math.min(plotBot - 24, Math.max(topY + 4, cohbY - 11)), 102, 20);
+        ctx.strokeStyle = P.accent;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(tx, Math.min(plotBot - 24, Math.max(topY + 4, cohbY - 11)), 102, 20);
+        ctx.fillStyle = P.accent;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillText('COHb ' + (cohbFrac * 100).toFixed(1) + '%', tx + 6, Math.min(plotBot - 10, Math.max(topY + 18, cohbY + 3)));
+
+        // === BOTTOM SECTION: Left = Creatinine Gauge, Right = Wipe & Kow ===
+        const botTop = plotBot + 28;
+        const botH = Math.max(96, h - botTop - 12);
+        const gap = 12;
+        const leftW = Math.round((w - padL - padR - gap) * 0.56);
+        const rightX = padL + leftW + gap;
+        const rightW = w - padR - rightX;
+
+        // Left Card: Creatinine valid zone (0.3 ~ 3.4 g/L)
+        ctx.fillStyle = P.surface;
+        ctx.fillRect(padL, botTop, leftW, botH);
+        ctx.strokeStyle = st.litTerm === 'creatinine' ? P.accent : P.grid;
+        ctx.lineWidth = st.litTerm === 'creatinine' ? 2.5 : 1;
+        ctx.strokeRect(padL, botTop, leftW, botH);
+
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillStyle = st.litTerm === 'creatinine' ? P.accent : P.navy;
+        ctx.fillText('② 소변 크레아티닌 보정 (유효 0.3~3.4 g/L)', padL + 10, botTop + 18);
+
+        const gX = padL + 12;
+        const gY = botTop + 34;
+        const gW = leftW - 24;
+        const gH = 20;
+        const maxCr = 4.2;
+
+        // Invalid low, valid middle, invalid high
+        const x03 = gX + (0.3 / maxCr) * gW;
+        const x34 = gX + (3.4 / maxCr) * gW;
+        ctx.fillStyle = 'rgba(180, 84, 78, 0.25)';
+        ctx.fillRect(gX, gY, x03 - gX, gH);
+        ctx.fillRect(x34, gY, gX + gW - x34, gH);
+        ctx.fillStyle = 'rgba(30, 107, 82, 0.22)';
+        ctx.fillRect(x03, gY, x34 - x03, gH);
+        ctx.strokeStyle = P.grid;
+        ctx.strokeRect(gX, gY, gW, gH);
+
+        // Marker
+        const mX = gX + (curCr / maxCr) * gW;
+        ctx.fillStyle = res.crValid ? P.ok : P.danger;
+        ctx.beginPath();
+        ctx.moveTo(mX, gY - 4);
+        ctx.lineTo(mX - 5, gY - 11);
+        ctx.lineTo(mX + 5, gY - 11);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillRect(mX - 2, gY, 4, gH);
+
+        ctx.font = '10px NanumGothic, sans-serif';
+        ctx.fillStyle = P.muted;
+        ctx.fillText('0.3', x03 - 6, gY + gH + 12);
+        ctx.fillText('3.4 g/L', x34 - 14, gY + gH + 12);
+
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillStyle = res.crValid ? P.ok : P.danger;
+        ctx.fillText(
+          'C보정 = ' + st.cu + ' / ' + st.cr.toFixed(2) + ' = ' + res.corr.toFixed(0) + ' μg/g Cr (' + res.crStatus + ')',
+          gX,
+          botTop + botH - 10
+        );
+
+        // Right Card: Surface Wipe 10x10cm & log Kow
+        ctx.fillStyle = P.surface;
+        ctx.fillRect(rightX, botTop, rightW, botH);
+        ctx.strokeStyle = (st.litTerm === 'wipe' || st.litTerm === 'kow') ? P.accent : P.grid;
+        ctx.lineWidth = (st.litTerm === 'wipe' || st.litTerm === 'kow') ? 2.5 : 1;
+        ctx.strokeRect(rightX, botTop, rightW, botH);
+
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillStyle = st.litTerm === 'wipe' ? P.accent : P.navy;
+        ctx.fillText('③ 와이프 (10×10cm) & Kow', rightX + 10, botTop + 18);
+
+        // Mini 10x10 cm gauze grid icon
+        const sqS = Math.min(44, botH - 42);
+        const sqX = rightX + 12;
+        const sqY = botTop + 28;
+        ctx.fillStyle = P.tint;
+        ctx.fillRect(sqX, sqY, sqS, sqS);
+        ctx.strokeStyle = P.navyMid;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(sqX, sqY, sqS, sqS);
+        ctx.lineWidth = 0.6;
+        for (let k = 1; k < 4; k++) {
+          ctx.beginPath();
+          ctx.moveTo(sqX + (sqS / 4) * k, sqY);
+          ctx.lineTo(sqX + (sqS / 4) * k, sqY + sqS);
+          ctx.moveTo(sqX, sqY + (sqS / 4) * k);
+          ctx.lineTo(sqX + sqS, sqY + (sqS / 4) * k);
+          ctx.stroke();
+        }
+
+        const infoX = sqX + sqS + 10;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillStyle = P.accent;
+        ctx.fillText(res.wipeUg.toFixed(0) + ' μg / 100cm²', infoX, sqY + 15);
+        ctx.font = '10px NanumGothic, sans-serif';
+        ctx.fillStyle = P.ink;
+        ctx.fillText('TWA ' + st.twa.toFixed(2) + ' × 10m³', infoX, sqY + 31);
+
+        ctx.fillStyle = st.litTerm === 'kow' ? P.accent : P.navyMid;
+        ctx.font = 'bold 10px NanumGothic, sans-serif';
+        ctx.fillText('log Kow −0.5 ~ +3.0: 피부흡수 최대', rightX + 10, botTop + botH - 10);
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('sl-t').addEventListener('input', function (e) {
+        st.t = parseFloat(e.target.value);
+        updateUI();
+      });
+      document.getElementById('sl-cu').addEventListener('input', function (e) {
+        st.cu = parseFloat(e.target.value);
+        updateUI();
+      });
+      document.getElementById('sl-cr').addEventListener('input', function (e) {
+        st.cr = parseFloat(e.target.value);
+        updateUI();
+      });
+      document.getElementById('sl-twa').addEventListener('input', function (e) {
+        st.twa = parseFloat(e.target.value);
+        updateUI();
+      });
+
+      function setAll(t, cu, cr, twa) {
+        st.t = t; st.cu = cu; st.cr = cr; st.twa = twa;
+        document.getElementById('sl-t').value = String(t);
+        document.getElementById('sl-cu').value = String(cu);
+        document.getElementById('sl-cr').value = String(cr);
+        document.getElementById('sl-twa').value = String(twa);
+        updateUI();
+      }
+
+      document.getElementById('pre-15m').addEventListener('click', function () { setAll(0.25, 400, 0.80, 0.05); });
+      document.getElementById('pre-8h').addEventListener('click', function () { setAll(8.0, 400, 0.80, 0.05); });
+      document.getElementById('pre-dilute').addEventListener('click', function () { setAll(0.25, 400, 0.20, 0.05); });
+      document.getElementById('pre-conc').addEventListener('click', function () { setAll(0.25, 400, 3.80, 0.05); });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

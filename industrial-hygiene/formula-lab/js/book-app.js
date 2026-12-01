@@ -82,6 +82,27 @@
     const navEl = document.getElementById('toc-list');
     navEl.replaceChildren();
 
+    // Quick Appendix tools at top of TOC
+    const appWrap = document.createElement('div');
+    appWrap.className = 'appendix-nav';
+    [
+      { id: 'app_a', label: '부록 A · 헷갈리는 공식 짝 10선' },
+      { id: 'app_b', label: '부록 B · 기출 빈출 & [quiz] 전용' },
+      { id: 'app_c', label: '부록 C · 전 주차 A4 치트시트' }
+    ].forEach(function (ap) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'toc-item' + (state.activeId === ap.id ? ' active' : '');
+      btn.textContent = ap.label;
+      btn.addEventListener('click', function () {
+        selectCard(ap.id);
+        const sb = document.getElementById('sidebar');
+        if (sb) sb.classList.remove('is-open');
+      });
+      appWrap.appendChild(btn);
+    });
+    navEl.appendChild(appWrap);
+
     const cards = filterCards();
     if (cards.length === 0) {
       const empty = document.createElement('p');
@@ -513,6 +534,23 @@
   }
 
   function selectCard(cardId) {
+    if (cardId === 'app_a' || cardId === 'app_b' || cardId === 'app_c') {
+      state.activeId = cardId;
+      window.history.replaceState(null, '', '#' + cardId);
+      renderSidebar();
+      const main = document.getElementById('card-stage');
+      main.replaceChildren();
+      const cardsById = new Map();
+      data.cards.forEach(function (c) { cardsById.set(c.id, c); });
+      if (window.IHAppendix) {
+        if (cardId === 'app_a') window.IHAppendix.renderAppA(main, cardsById, selectCard);
+        else if (cardId === 'app_b') window.IHAppendix.renderAppB(main, data.cards, selectCard);
+        else window.IHAppendix.renderAppC(main, data.cards, selectCard);
+      }
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      return;
+    }
+
     const found =
       data.cards.find(function (c) {
         return c.id === cardId;

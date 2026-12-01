@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w01 하인리히 vs 버드 피라미드 & 빙산 비용 실험실</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span>재해 피라미드 (1:29:300 vs 1:10:30:600) & 재해손실비 빙산 (1:4 vs 1:5)</span>
+        <span class="embed-badge">Pyramid &amp; Iceberg Lab</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="하인리히와 버드 피라미드 및 비용 빙산 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="kpi-grid">
+        <div class="kpi-box">
+          <div class="kpi-label">직접손실비 (수면 위)</div>
+          <div class="kpi-value" id="kpi-direct">300 만원</div>
+        </div>
+        <div class="kpi-box is-danger">
+          <div class="kpi-label" id="lbl-indirect">간접손실비 (×4)</div>
+          <div class="kpi-value" id="kpi-indirect">1,200 만원</div>
+        </div>
+        <div class="kpi-box is-accent">
+          <div class="kpi-label">총 재해손실비</div>
+          <div class="kpi-value" id="kpi-total">1,500 만원</div>
+        </div>
+        <div class="kpi-box is-ok">
+          <div class="kpi-label">피라미드 전체 건수</div>
+          <div class="kpi-value" id="kpi-events">330 건</div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>비교 모델 선택</span></div>
+        <div class="toggle-row">
+          <button type="button" class="chip-btn active" id="btn-heinrich">하인리히 (1:29:300 · 1:4)</button>
+          <button type="button" class="chip-btn accent" id="btn-bird">버드 (1:10:30:600 · 1:5)</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>직접손실비 (산재보험 급여)</span>
+          <span class="control-val" id="v-direct">300 만원</span>
+        </div>
+        <input type="range" id="sl-direct" min="50" max="1000" step="50" value="300">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>중상·사망 재해 건수 (꼭대기)</span>
+          <span class="control-val" id="v-major">1 건</span>
+        </div>
+        <input type="range" id="sl-major" min="1" max="5" step="1" value="1">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>기출 프리셋</span></div>
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-h300">기사09: 직접비 300만원</button>
+          <button type="button" class="chip-btn" id="pre-h2">하인리히 중상 2건</button>
+          <button type="button" class="chip-btn" id="pre-b300">버드 1:5 비교</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        하인리히 기준 직접비 300만 원이면 간접비는 4배인 1,200만 원, 총 재해손실비는 5배인 1,500만 원입니다!
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        model: 'heinrich', // 'heinrich' | 'bird'
+        direct: 300,
+        major: 1,
+        litTerm: null
+      };
+
+      const spMult = new window.IHPhysics.SpringValue(4.0, 65, 10);
+      const spDirect = new window.IHPhysics.SpringValue(300, 75, 11);
+
+      function getConfig() {
+        if (st.model === 'heinrich') {
+          return {
+            name: '하인리히 (Heinrich)',
+            mult: 4,
+            tiers: [
+              { label: '중상·사망', ratio: 1, color: P.danger },
+              { label: '경상해', ratio: 29, color: P.accent },
+              { label: '무상해 (유사재해)', ratio: 300, color: P.navyMid }
+            ]
+          };
+        }
+        return {
+          name: '버드 (Bird)',
+          mult: 5,
+          tiers: [
+            { label: '중상·사망', ratio: 1, color: P.danger },
+            { label: '경상해', ratio: 10, color: P.accent },
+            { label: '무상해 물적손실', ratio: 30, color: P.navy3 },
+            { label: '아차사고 (위험순간)', ratio: 600, color: P.navyMid }
+          ]
+        };
+      }
+
+      function updateUI() {
+        const cfg = getConfig();
+        const indirect = st.direct * cfg.mult;
+        const total = st.direct + indirect;
+        const totalEvents = cfg.tiers.reduce(function (acc, t) { return acc + t.ratio * st.major; }, 0);
+
+        spMult.setTarget(cfg.mult);
+        spDirect.setTarget(st.direct);
+
+        document.getElementById('v-direct').textContent = st.direct.toLocaleString() + ' 만원';
+        document.getElementById('v-major').textContent = st.major + ' 건';
+
+        document.getElementById('kpi-direct').textContent = st.direct.toLocaleString() + ' 만원';
+        document.getElementById('lbl-indirect').textContent = '간접손실비 (×' + cfg.mult + ')';
+        document.getElementById('kpi-indirect').textContent = indirect.toLocaleString() + ' 만원';
+        document.getElementById('kpi-total').textContent = total.toLocaleString() + ' 만원';
+        document.getElementById('kpi-events').textContent = totalEvents.toLocaleString() + ' 건';
+
+        document.getElementById('btn-heinrich').classList.toggle('active', st.model === 'heinrich');
+        document.getElementById('btn-bird').classList.toggle('active', st.model === 'bird');
+
+        const note = document.getElementById('insight-note');
+        if (st.model === 'heinrich') {
+          note.textContent =
+            '하인리히(1:29:300 · 비용 1:4): 직접비 ' + st.direct.toLocaleString() + '만 원 → 간접비 ' + indirect.toLocaleString() + '만 원(×4), 총손실비 ' + total.toLocaleString() + '만 원(×5)! 물 밑 4배가 숨어 있습니다.';
+        } else {
+          note.textContent =
+            '버드(1:10:30:600 · 비용 1:5): 물적손실(30)과 아차사고(600)까지 포함! 직접비 ' + st.direct.toLocaleString() + '만 원 → 비보험 간접비 ' + indirect.toLocaleString() + '만 원(×5), 총 ' + total.toLocaleString() + '만 원(×6).';
+        }
+      }
+
+      let lastTime = performance.now();
+      function frame(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        const cfg = getConfig();
+        const animMult = spMult.step(dt);
+        const animDirect = spDirect.step(dt);
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        const pad = 16;
+        const midX = w * 0.54;
+
+        // === Left: Pyramid ===
+        const pyLit = (st.model === 'heinrich' && st.litTerm === 'h_ratio') || (st.model === 'bird' && st.litTerm === 'b_ratio');
+        const pyW = midX - pad * 1.5;
+        const pyH = h - pad * 2;
+
+        ctx.fillStyle = pyLit ? P.accentSoft : P.surface;
+        ctx.strokeStyle = pyLit ? P.accent : P.grid;
+        ctx.lineWidth = pyLit ? 2 : 1.2;
+        ctx.beginPath();
+        ctx.roundRect(pad, pad, pyW, pyH, 10);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 13px NanumGothic, sans-serif';
+        ctx.fillText(cfg.name + ' 재해 피라미드', pad + 14, pad + 24);
+
+        const cx = pad + pyW / 2;
+        const topY = pad + 44;
+        const botY = pad + pyH - 22;
+        const totalPyH = botY - topY;
+        const maxHalfW = Math.min(pyW * 0.44, 155);
+        const n = cfg.tiers.length;
+
+        // Visual height fractions so every tier is legible while bottom is largest
+        const heights = n === 3 ? [0.22, 0.30, 0.48] : [0.18, 0.22, 0.24, 0.36];
+        let accY = topY;
+        for (let i = 0; i < n; i++) {
+          const t = cfg.tiers[i];
+          const segH = totalPyH * heights[i];
+          const y0 = accY;
+          const y1 = accY + segH - 3;
+          const r0 = (y0 - topY) / totalPyH;
+          const r1 = (y1 - topY) / totalPyH;
+          const hw0 = maxHalfW * r0;
+          const hw1 = maxHalfW * r1;
+
+          ctx.beginPath();
+          ctx.moveTo(cx - hw0, y0);
+          ctx.lineTo(cx + hw0, y0);
+          ctx.lineTo(cx + hw1, y1);
+          ctx.lineTo(cx - hw1, y1);
+          ctx.closePath();
+          ctx.fillStyle = t.color;
+          ctx.fill();
+
+          // Text inside/beside tier
+          const count = t.ratio * st.major;
+          const midY = (y0 + y1) / 2;
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = 'bold 13px NanumGothic, sans-serif';
+          if (i === 0) {
+            ctx.fillText(String(count), cx, y1 - 8);
+            ctx.fillStyle = P.danger;
+            ctx.font = 'bold 11px NanumGothic, sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillText('← ' + t.label + ' (' + count + '건)', cx + hw1 + 8, midY + 4);
+          } else {
+            ctx.fillText(t.label + ' : ' + count.toLocaleString() + '건', cx, midY + 4);
+          }
+          ctx.textAlign = 'left';
+          accY += segH;
+        }
+
+        // === Right: Iceberg Cost Diagram ===
+        const iceLit = (st.model === 'heinrich' && st.litTerm === 'h_cost') || (st.model === 'bird' && st.litTerm === 'b_cost');
+        const iceX = midX + 4;
+        const iceW = w - iceX - pad;
+
+        ctx.fillStyle = iceLit ? P.accentSoft : P.surface;
+        ctx.strokeStyle = iceLit ? P.accent : P.grid;
+        ctx.lineWidth = iceLit ? 2 : 1.2;
+        ctx.beginPath();
+        ctx.roundRect(iceX, pad, iceW, pyH, 10);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 13px NanumGothic, sans-serif';
+        ctx.fillText('재해손실비 빙산 (1 : ' + cfg.mult + ')', iceX + 12, pad + 24);
+
+        const waterY = pad + 44 + (pyH - 64) * 0.26;
+
+        // Underwater area
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(iceX + 8, waterY, iceW - 16, pad + pyH - waterY - 10, [0, 0, 8, 8]);
+        ctx.clip();
+        ctx.fillStyle = '#DCEAF4';
+        ctx.fillRect(iceX + 8, waterY, iceW - 16, pad + pyH - waterY - 10);
+
+        // Animated water surface wave
+        const tSec = now * 0.002;
+        ctx.strokeStyle = P.navyMid;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let wx = iceX + 8; wx <= iceX + iceW - 8; wx += 8) {
+          const wy = waterY + Math.sin(wx * 0.06 + tSec) * 2.5;
+          if (wx === iceX + 8) ctx.moveTo(wx, wy);
+          else ctx.lineTo(wx, wy);
+        }
+        ctx.stroke();
+        ctx.restore();
+
+        // Scale iceberg height smoothly with direct cost & multiplier
+        const scaleFactor = 0.55 + 0.45 * (animDirect / 1000);
+        const unitPx = Math.min(26, ((pyH - 96) / 6.2) * scaleFactor);
+        const aboveH = Math.max(22, unitPx * 1.15);
+        const belowH = Math.min(pad + pyH - waterY - 22, unitPx * animMult);
+        const icx = iceX + iceW / 2;
+        const halfBase = Math.min(iceW * 0.36, 70 * (0.7 + 0.3 * (animDirect / 1000)));
+
+        // Above water tip (Direct cost = 1)
+        ctx.beginPath();
+        ctx.moveTo(icx, waterY - aboveH);
+        ctx.lineTo(icx + halfBase * 0.62, waterY);
+        ctx.lineTo(icx - halfBase * 0.62, waterY);
+        ctx.closePath();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 1.8;
+        ctx.fill();
+        ctx.stroke();
+
+        // Below water body (Indirect cost = 4 or 5)
+        ctx.beginPath();
+        ctx.moveTo(icx - halfBase * 0.62, waterY);
+        ctx.lineTo(icx + halfBase * 0.62, waterY);
+        ctx.lineTo(icx + halfBase, waterY + belowH * 0.45);
+        ctx.lineTo(icx + halfBase * 0.45, waterY + belowH);
+        ctx.lineTo(icx - halfBase * 0.52, waterY + belowH * 0.94);
+        ctx.lineTo(icx - halfBase, waterY + belowH * 0.38);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(18, 53, 79, 0.80)';
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 1.6;
+        ctx.fill();
+        ctx.stroke();
+
+        // Labels on iceberg
+        ctx.textAlign = 'center';
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillText('직접비 1 (' + st.direct.toLocaleString() + '만)', icx, waterY - aboveH - 6);
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText('간접비 ' + cfg.mult + '배', icx, waterY + belowH * 0.46);
+        ctx.font = 'bold 13px NanumGothic, sans-serif';
+        ctx.fillText((st.direct * cfg.mult).toLocaleString() + '만 원', icx, waterY + belowH * 0.46 + 18);
+
+        ctx.fillStyle = P.accent;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillText(
+          '총손실비 = ' + (st.direct * (1 + cfg.mult)).toLocaleString() + '만 원 (×' + (1 + cfg.mult) + ')',
+          icx,
+          pad + pyH - 16
+        );
+        ctx.textAlign = 'left';
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('btn-heinrich').addEventListener('click', function () { st.model = 'heinrich'; updateUI(); });
+      document.getElementById('btn-bird').addEventListener('click', function () { st.model = 'bird'; updateUI(); });
+      document.getElementById('sl-direct').addEventListener('input', function (e) { st.direct = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-major').addEventListener('input', function (e) { st.major = parseInt(e.target.value, 10); updateUI(); });
+
+      document.getElementById('pre-h300').addEventListener('click', function () {
+        st.model = 'heinrich'; st.direct = 300; st.major = 1;
+        document.getElementById('sl-direct').value = '300';
+        document.getElementById('sl-major').value = '1';
+        updateUI();
+      });
+      document.getElementById('pre-h2').addEventListener('click', function () {
+        st.model = 'heinrich'; st.direct = 500; st.major = 2;
+        document.getElementById('sl-direct').value = '500';
+        document.getElementById('sl-major').value = '2';
+        updateUI();
+      });
+      document.getElementById('pre-b300').addEventListener('click', function () {
+        st.model = 'bird'; st.direct = 300; st.major = 1;
+        document.getElementById('sl-direct').value = '300';
+        document.getElementById('sl-major').value = '1';
+        updateUI();
+      });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+        if (term === 'b_ratio' || term === 'b_cost') {
+          st.model = 'bird';
+          updateUI();
+        } else if (term === 'h_ratio' || term === 'h_cost') {
+          st.model = 'heinrich';
+          updateUI();
+        }
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

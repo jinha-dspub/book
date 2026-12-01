@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w04 용량-반응 곡선 (ED50 · TD50 · LD50) · 안전역 (MOS) · Haber 법칙</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span id="canvas-title">3개 S자 용량-반응 곡선: 기울기 완만 → ED₉₉·LD₁ 꼬리 겹침과 안전역(MOS) 붕괴</span>
+        <span class="embed-badge">Dose-Response &amp; Haber Lab</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="용량-반응 S자 곡선 및 Haber 법칙 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="control-group">
+        <div class="control-label"><span>실험실 탭 전환</span></div>
+        <div class="toggle-row">
+          <button type="button" class="chip-btn accent active" id="tab-mos">① S자 곡선 &amp; 안전역 (MOS)</button>
+          <button type="button" class="chip-btn" id="tab-haber">② Haber 법칙 (K = C × t)</button>
+        </div>
+      </div>
+
+      <div id="panel-mos">
+        <div class="kpi-grid">
+          <div class="kpi-box" id="kpi-mos-box">
+            <div class="kpi-label">안전역 MOS = LD₁ / ED₉₉</div>
+            <div class="kpi-value" id="kpi-mos">0.63 (위험!)</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">치료지수 TI = LD₅₀ / ED₅₀</div>
+            <div class="kpi-value" id="kpi-ti">10.0</div>
+          </div>
+        </div>
+
+        <div class="kpi-grid" style="margin-top:8px">
+          <div class="kpi-box">
+            <div class="kpi-label">ED₉₉ (99% 유효량)</div>
+            <div class="kpi-value" id="kpi-ed99">43.1 mg/kg</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">LD₁ (1% 치사량)</div>
+            <div class="kpi-value" id="kpi-ld1">23.2 mg/kg</div>
+          </div>
+        </div>
+
+        <div class="control-group" style="margin-top:8px">
+          <div class="control-label">
+            <span>곡선 기울기 (가파를수록 안전!)</span>
+            <span class="control-val" id="val-slope">3.7 (완만)</span>
+          </div>
+          <input type="range" id="sl-slope" min="2.0" max="12.0" step="0.2" value="3.7">
+        </div>
+
+        <div class="control-group" style="margin-top:8px">
+          <div class="control-label">
+            <span>LD₅₀ / ED₅₀ 간격 배율 (TI)</span>
+            <span class="control-val" id="val-ratio">10.0× (ED₅₀=10, LD₅₀=100)</span>
+          </div>
+          <input type="range" id="sl-ratio" min="3" max="30" step="1" value="10">
+        </div>
+
+        <div class="control-group" style="margin-top:8px">
+          <div class="control-label"><span>대표 비교 프리셋</span></div>
+          <div class="preset-row">
+            <button type="button" class="chip-btn accent" id="pre-overlap">꼬리 겹침 (TI=10, 완만)</button>
+            <button type="button" class="chip-btn" id="pre-safe">안전 분리 (TI=10, 가파름)</button>
+            <button type="button" class="chip-btn" id="pre-narrow">좁은 간격 (TI=4)</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="panel-haber" hidden>
+        <div class="kpi-grid">
+          <div class="kpi-box is-accent">
+            <div class="kpi-label">Haber 유해지수 K = C × t</div>
+            <div class="kpi-value" id="kpi-k">200 ppm·h</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">동등 독성 농도 C = K / t</div>
+            <div class="kpi-value" id="kpi-hc">100.0 ppm</div>
+          </div>
+        </div>
+
+        <div class="control-group" style="margin-top:8px">
+          <div class="control-label">
+            <span>유해지수 목표값 K (C × t)</span>
+            <span class="control-val" id="val-k">200 ppm·h</span>
+          </div>
+          <input type="range" id="sl-k" min="60" max="400" step="20" value="200">
+        </div>
+
+        <div class="control-group" style="margin-top:8px">
+          <div class="control-label">
+            <span>노출시간 t (hr)</span>
+            <span class="control-val" id="val-ht">2.0 hr</span>
+          </div>
+          <input type="range" id="sl-ht" min="0.5" max="8.0" step="0.5" value="2.0">
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        TI(LD₅₀/ED₅₀)는 똑같이 10이지만 곡선 기울기가 완만하면 ED₉₉와 LD₁ 꼬리가 겹쳐 MOS &lt; 1(위험)이 됩니다!
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        tab: 'mos', // 'mos' | 'haber'
+        slope: 3.7, // probit slope on log10(dose): Z = slope * (log10(d) - log10(D50))
+        ratio: 10,  // LD50 / ED50 (ED50 fixed at 10)
+        k: 200,
+        ht: 2.0,
+        litTerm: null
+      };
+
+      const slopeSp = new window.IHPhysics.SpringValue(3.7, 85, 14);
+      const ratioSp = new window.IHPhysics.SpringValue(10, 85, 14);
+
+      function normCDF(z) {
+        const sign = z < 0 ? -1 : 1;
+        const x = Math.abs(z) / Math.SQRT2;
+        const t = 1 / (1 + 0.3275911 * x);
+        const erf = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+        return 0.5 * (1 + sign * erf);
+      }
+
+      function computeMOS(slope, ratio) {
+        const ed50 = 10;
+        const ld50 = ed50 * ratio;
+        const td50 = Math.sqrt(ed50 * ld50);
+        // z_0.99 = 2.3263
+        const z99 = 2.3263;
+        const ed99 = Math.pow(10, Math.log10(ed50) + z99 / slope);
+        const ld1 = Math.pow(10, Math.log10(ld50) - z99 / slope);
+        const mos = ld1 / ed99;
+        return { ed50, td50, ld50, ed99, ld1, mos };
+      }
+
+      function updateUI() {
+        slopeSp.setTarget(st.slope);
+        ratioSp.setTarget(st.ratio);
+        const m = computeMOS(st.slope, st.ratio);
+
+        document.getElementById('tab-mos').classList.toggle('active', st.tab === 'mos');
+        document.getElementById('tab-haber').classList.toggle('active', st.tab === 'haber');
+        document.getElementById('panel-mos').hidden = st.tab !== 'mos';
+        document.getElementById('panel-haber').hidden = st.tab !== 'haber';
+
+        document.getElementById('canvas-title').textContent =
+          st.tab === 'mos'
+            ? '3개 S자 용량-반응 곡선: 기울기 완만 → ED₉₉·LD₁ 꼬리 겹침과 안전역(MOS) 붕괴'
+            : 'Haber 법칙 (K = C × t): 등독성 쌍곡선과 노출 면적 보존';
+
+        const slopeWord = st.slope < 4.5 ? '완만' : (st.slope < 7.5 ? '보통' : '가파름');
+        document.getElementById('val-slope').textContent = st.slope.toFixed(1) + ' (' + slopeWord + ')';
+        document.getElementById('val-ratio').textContent =
+          st.ratio + '.0× (ED₅₀=10, LD₅₀=' + (10 * st.ratio) + ')';
+
+        document.getElementById('kpi-ti').textContent = st.ratio.toFixed(1);
+        document.getElementById('kpi-ed99').textContent = m.ed99.toFixed(1) + ' mg/kg';
+        document.getElementById('kpi-ld1').textContent = m.ld1.toFixed(1) + ' mg/kg';
+        document.getElementById('kpi-mos').textContent =
+          m.mos.toFixed(2) + (m.mos > 1 ? ' (안전)' : ' (꼬리 겹침!)');
+
+        const mosBox = document.getElementById('kpi-mos-box');
+        mosBox.classList.remove('is-ok', 'is-danger');
+        mosBox.classList.add(m.mos > 1 ? 'is-ok' : 'is-danger');
+
+        const hc = st.k / st.ht;
+        document.getElementById('val-k').textContent = st.k + ' ppm·h';
+        document.getElementById('val-ht').textContent = st.ht.toFixed(1) + ' hr';
+        document.getElementById('kpi-k').textContent = st.k + ' ppm·h';
+        document.getElementById('kpi-hc').textContent = hc.toFixed(1) + ' ppm';
+
+        const note = document.getElementById('insight-note');
+        if (st.tab === 'mos') {
+          if (m.mos <= 1) {
+            note.textContent =
+              'TI = ' + st.ratio + '이지만 기울기가 완만해 ED₉₉(' + m.ed99.toFixed(1) + ') > LD₁(' + m.ld1.toFixed(1) +
+              ')! 즉 99% 유효 용량에서 이미 치사가 시작되어 MOS = ' + m.mos.toFixed(2) + ' < 1 (위험)입니다.';
+          } else {
+            note.textContent =
+              '기울기가 충분히 가팔라 ED₉₉(' + m.ed99.toFixed(1) + ') < LD₁(' + m.ld1.toFixed(1) +
+              ')로 꼬리가 분리되었습니다! 안전역 MOS = ' + m.mos.toFixed(2) + ' > 1 (안전 영역 확보).';
+          }
+        } else {
+          note.textContent =
+            'Haber 법칙 K = C × t = ' + st.k + ' ppm·h. 노출시간이 ' + st.ht.toFixed(1) +
+            '시간이면 농도 ' + hc.toFixed(1) + ' ppm에서 동일한 급성 독성(직사각형 면적 = K)이 발현됩니다.';
+        }
+      }
+
+      function drawMOS(ctx, w, h, slope, ratio) {
+        const m = computeMOS(slope, ratio);
+        const padL = 48;
+        const padR = 24;
+        const padT = 34;
+        const padB = 48;
+        const plotW = w - padL - padR;
+        const plotH = h - padT - padB;
+
+        // Log10 dose axis: 0.5 (10^0 = 1) to 10^3.2 (1600)
+        const logMin = 0.0;
+        const logMax = 3.2;
+        const mapX = function (dose) {
+          const lg = Math.log10(Math.max(1, dose));
+          return padL + ((lg - logMin) / (logMax - logMin)) * plotW;
+        };
+        const mapY = function (pct) {
+          return padT + plotH * (1 - pct);
+        };
+
+        // Grid
+        ctx.font = '10px NanumGothic, sans-serif';
+        [0, 0.25, 0.5, 0.75, 1.0].forEach(function (p) {
+          const yy = mapY(p);
+          ctx.strokeStyle = p === 0.5 ? P.navy4 : P.grid;
+          ctx.lineWidth = p === 0.5 ? 1.4 : 1;
+          if (p === 0.5) ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.moveTo(padL, yy);
+          ctx.lineTo(padL + plotW, yy);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = P.muted;
+          ctx.fillText(Math.round(p * 100) + '%', 10, yy + 4);
+        });
+
+        [1, 10, 100, 1000].forEach(function (d) {
+          const xx = mapX(d);
+          ctx.strokeStyle = P.grid;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(xx, padT);
+          ctx.lineTo(xx, padT + plotH);
+          ctx.stroke();
+          ctx.fillStyle = P.muted;
+          ctx.fillText(d + '', xx - 8, padT + plotH + 17);
+        });
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillText('로그 용량 log(Dose, mg/kg)', padL + plotW / 2 - 70, h - 10);
+
+        // Shade overlap or safety gap between ED99 and LD1
+        const xEd99 = Math.max(padL, Math.min(padL + plotW, mapX(m.ed99)));
+        const xLd1 = Math.max(padL, Math.min(padL + plotW, mapX(m.ld1)));
+        const isOverlap = m.ld1 < m.ed99;
+
+        ctx.fillStyle = isOverlap ? 'rgba(180, 84, 78, 0.20)' : 'rgba(30, 107, 82, 0.16)';
+        ctx.fillRect(Math.min(xEd99, xLd1), padT, Math.abs(xLd1 - xEd99), plotH);
+
+        // Draw 3 sigmoid curves: ED (ok), TD (accent), LD (danger)
+        const curves = [
+          { d50: m.ed50, col: P.ok, name: 'ED (유효)' },
+          { d50: m.td50, col: P.accent, name: 'TD (중독)' },
+          { d50: m.ld50, col: P.danger, name: 'LD (치사)' }
+        ];
+
+        curves.forEach(function (cv) {
+          ctx.beginPath();
+          for (let i = 0; i <= 160; i++) {
+            const lg = logMin + (i / 160) * (logMax - logMin);
+            const z = slope * (lg - Math.log10(cv.d50));
+            const pct = normCDF(z);
+            const px = padL + (i / 160) * plotW;
+            const py = mapY(pct);
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.strokeStyle = cv.col;
+          ctx.lineWidth = st.litTerm === 'edtdld' ? 3.4 : 2.5;
+          ctx.stroke();
+
+          // Mark D50 dot
+          const x50 = mapX(cv.d50);
+          const y50 = mapY(0.5);
+          ctx.beginPath();
+          ctx.arc(x50, y50, 4.5, 0, Math.PI * 2);
+          ctx.fillStyle = cv.col;
+          ctx.fill();
+          ctx.fillStyle = cv.col;
+          ctx.font = 'bold 11px NanumGothic, sans-serif';
+          ctx.fillText(cv.name, x50 - 20, padT + 14);
+        });
+
+        // Vertical dashed lines for ED99 and LD1
+        ctx.save();
+        ctx.setLineDash([5, 3]);
+        ctx.lineWidth = st.litTerm === 'tails' || st.litTerm === 'mos' ? 2.8 : 1.8;
+
+        ctx.strokeStyle = P.ok;
+        ctx.beginPath();
+        ctx.moveTo(xEd99, padT);
+        ctx.lineTo(xEd99, padT + plotH);
+        ctx.stroke();
+
+        ctx.strokeStyle = P.danger;
+        ctx.beginPath();
+        ctx.moveTo(xLd1, padT);
+        ctx.lineTo(xLd1, padT + plotH);
+        ctx.stroke();
+        ctx.restore();
+
+        // Callout labels
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillStyle = P.ok;
+        ctx.fillText('ED₉₉', xEd99 - 14, padT + 32);
+        ctx.fillStyle = P.danger;
+        ctx.fillText('LD₁', xLd1 - 10, padT + plotH - 12);
+
+        ctx.fillStyle = isOverlap ? P.danger : P.ok;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        const banner = isOverlap
+          ? '⚠ 꼬리 겹침! MOS = LD₁/ED₉₉ = ' + m.mos.toFixed(2) + ' < 1'
+          : '✓ 안전역 확보! MOS = LD₁/ED₉₉ = ' + m.mos.toFixed(2) + ' > 1';
+        ctx.fillText(banner, padL + 8, 22);
+      }
+
+      function drawHaber(ctx, w, h) {
+        const padL = 52;
+        const padR = 26;
+        const padT = 36;
+        const padB = 46;
+        const plotW = w - padL - padR;
+        const plotH = h - padT - padB;
+
+        const maxT = 8.5;
+        const maxC = 320;
+        const mapX = function (t) { return padL + (t / maxT) * plotW; };
+        const mapY = function (c) { return padT + plotH * (1 - Math.min(c, maxC) / maxC); };
+
+        // Grid
+        ctx.font = '10px NanumGothic, sans-serif';
+        for (let c = 0; c <= 300; c += 60) {
+          const yy = mapY(c);
+          ctx.strokeStyle = P.grid;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(padL, yy);
+          ctx.lineTo(padL + plotW, yy);
+          ctx.stroke();
+          ctx.fillStyle = P.muted;
+          ctx.fillText(c + '', 14, yy + 4);
+        }
+        for (let t = 0; t <= 8; t += 1) {
+          const xx = mapX(t);
+          ctx.strokeStyle = P.grid;
+          ctx.beginPath();
+          ctx.moveTo(xx, padT);
+          ctx.lineTo(xx, padT + plotH);
+          ctx.stroke();
+          ctx.fillStyle = P.muted;
+          ctx.fillText(t + 'h', xx - 6, padT + plotH + 17);
+        }
+
+        // Current C*t rectangle (area = K)
+        const curC = st.k / st.ht;
+        const rx = mapX(st.ht);
+        const ry = mapY(curC);
+        ctx.fillStyle = st.litTerm === 'haber' ? 'rgba(192,86,33,0.28)' : 'rgba(43,106,143,0.22)';
+        ctx.fillRect(padL, ry, rx - padL, padT + plotH - ry);
+        ctx.strokeStyle = P.navyMid;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(padL, ry, rx - padL, padT + plotH - ry);
+
+        // Hyperbola curve C = K / t
+        ctx.beginPath();
+        let started = false;
+        for (let i = 1; i <= 160; i++) {
+          const t = (i / 160) * maxT;
+          const c = st.k / t;
+          if (c > maxC) continue;
+          const px = mapX(t);
+          const py = mapY(c);
+          if (!started) { ctx.moveTo(px, py); started = true; }
+          else ctx.lineTo(px, py);
+        }
+        ctx.strokeStyle = P.accent;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        // Active point
+        if (curC <= maxC) {
+          ctx.beginPath();
+          ctx.arc(rx, ry, 6.5, 0, Math.PI * 2);
+          ctx.fillStyle = P.accent;
+          ctx.fill();
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          ctx.fillStyle = P.navy;
+          ctx.font = 'bold 12px NanumGothic, sans-serif';
+          ctx.fillText('(' + st.ht.toFixed(1) + 'h, ' + curC.toFixed(1) + ' ppm) → 면적 K = ' + st.k, Math.min(padL + plotW - 190, rx + 10), Math.max(padT + 16, ry - 10));
+        }
+
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillText('Haber 등독성 쌍곡선: C × t = ' + st.k + ' ppm·hr (직사각형 면적 동일!)', padL, 22);
+      }
+
+      let lastTime = performance.now();
+      function frame(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        const curSlope = Math.max(2, slopeSp.step(dt));
+        const curRatio = Math.max(3, ratioSp.step(dt));
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        if (st.tab === 'mos') drawMOS(ctx, w, h, curSlope, curRatio);
+        else drawHaber(ctx, w, h);
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('tab-mos').addEventListener('click', function () { st.tab = 'mos'; updateUI(); });
+      document.getElementById('tab-haber').addEventListener('click', function () { st.tab = 'haber'; updateUI(); });
+      document.getElementById('sl-slope').addEventListener('input', function (e) { st.slope = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-ratio').addEventListener('input', function (e) { st.ratio = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-k').addEventListener('input', function (e) { st.k = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-ht').addEventListener('input', function (e) { st.ht = parseFloat(e.target.value); updateUI(); });
+
+      function setMosPreset(slope, ratio) {
+        st.tab = 'mos';
+        st.slope = slope;
+        st.ratio = ratio;
+        document.getElementById('sl-slope').value = String(slope);
+        document.getElementById('sl-ratio').value = String(ratio);
+        updateUI();
+      }
+      document.getElementById('pre-overlap').addEventListener('click', function () { setMosPreset(3.7, 10); });
+      document.getElementById('pre-safe').addEventListener('click', function () { setMosPreset(8.5, 10); });
+      document.getElementById('pre-narrow').addEventListener('click', function () { setMosPreset(6.0, 4); });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+        if (term === 'haber') {
+          st.tab = 'haber';
+          updateUI();
+        } else if (term === 'mos' || term === 'tails' || term === 'edtdld') {
+          st.tab = 'mos';
+          updateUI();
+        }
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

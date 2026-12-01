@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w07 열평형(M·C·R·E) · WBGT 3온도계(7:2:1) · HSI · DI</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span id="stage-title">인체 열평형(M·C·R·E) &amp; WBGT 온도계 가중치 (7:3 vs 7:2:1)</span>
+        <span class="embed-badge">Canvas Thermal Stress Lab</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="열평형과 WBGT 3온도계 가중치 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="toggle-row">
+        <button type="button" class="chip-btn active" id="mode-in">옥내·그늘 (0.7 / 0.3)</button>
+        <button type="button" class="chip-btn" id="mode-out">옥외 태양 (0.7 / 0.2 / 0.1)</button>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-box is-danger" id="kpi-wbgt-box">
+          <div class="kpi-label">습구흑구온도지수 WBGT</div>
+          <div class="kpi-value" id="kpi-wbgt">31.2 ℃</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">불쾌지수 DI / Oxford</div>
+          <div class="kpi-value" id="kpi-di">85.2 / 30.3℃</div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>자연습구온도 Tnwb (가중치 0.7)</span><span class="control-val" id="val-tnwb">30 ℃</span></div>
+        <input type="range" id="sl-tnwb" min="15" max="40" step="0.5" value="30">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>흑구온도 Tg (옥내 0.3 / 옥외 0.2)</span><span class="control-val" id="val-tg">34 ℃</span></div>
+        <input type="range" id="sl-tg" min="18" max="55" step="0.5" value="34">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>건구온도 Ta (옥외만 0.1)</span><span class="control-val" id="val-ta">32 ℃</span></div>
+        <input type="range" id="sl-ta" min="15" max="45" step="0.5" value="32">
+      </div>
+
+      <div class="preset-row">
+        <button type="button" class="chip-btn" id="pre-foundry">기출: 주물공장 옥내(31.2℃)</button>
+        <button type="button" class="chip-btn" id="pre-sun">옥외 폭염(31.0℃)</button>
+        <button type="button" class="chip-btn" id="pre-safe">안전 중등작업(26.5℃)</button>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        옥내·그늘 WBGT = 0.7×30 + 0.3×34 = 31.2℃ (중등작업 기준 28℃ 초과!). 자연습구(Tnwb)가 70%를 차지해 땀 증발 여건이 핵심입니다.
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        outdoor: false,
+        tnwb: 30,
+        tg: 34,
+        ta: 32,
+        litTerm: null
+      };
+
+      function calcMetrics() {
+        const wbgt = st.outdoor
+          ? 0.7 * st.tnwb + 0.2 * st.tg + 0.1 * st.ta
+          : 0.7 * st.tnwb + 0.3 * st.tg;
+        const di = 0.72 * (st.ta + st.tnwb) + 40.6;
+        const oxford = 0.85 * st.tnwb + 0.15 * st.ta;
+        // Approximate HSI indicator (100% around WBGT 30)
+        const hsi = Math.max(15, Math.min(160, Math.round(40 + (wbgt - 22) * 8.5)));
+        return { wbgt, di, oxford, hsi };
+      }
+
+      function updateUI() {
+        const m = calcMetrics();
+        document.getElementById('mode-in').classList.toggle('active', !st.outdoor);
+        document.getElementById('mode-out').classList.toggle('active', st.outdoor);
+
+        document.getElementById('val-tnwb').textContent = st.tnwb.toFixed(1) + ' ℃';
+        document.getElementById('val-tg').textContent = st.tg.toFixed(1) + ' ℃';
+        document.getElementById('val-ta').textContent = st.ta.toFixed(1) + ' ℃';
+        document.getElementById('kpi-wbgt').textContent = m.wbgt.toFixed(1) + ' ℃';
+        document.getElementById('kpi-di').textContent = m.di.toFixed(1) + ' / ' + m.oxford.toFixed(1) + '℃';
+
+        const wbox = document.getElementById('kpi-wbgt-box');
+        wbox.classList.remove('is-ok', 'is-accent', 'is-danger');
+        if (m.wbgt >= 30) wbox.classList.add('is-danger');
+        else if (m.wbgt >= 26.7) wbox.classList.add('is-accent');
+        else wbox.classList.add('is-ok');
+
+        const note = document.getElementById('insight-note');
+        const modeTxt = st.outdoor
+          ? '옥외(태양) = 0.7×' + st.tnwb.toFixed(1) + ' + 0.2×' + st.tg.toFixed(1) + ' + 0.1×' + st.ta.toFixed(1)
+          : '옥내·그늘 = 0.7×' + st.tnwb.toFixed(1) + ' + 0.3×' + st.tg.toFixed(1) + ' (Ta 미사용)';
+        const judge = m.wbgt > 30 ? '경작업(30℃)까지 초과!' : (m.wbgt > 28 ? '중등작업(28℃) 초과' : (m.wbgt > 26.7 ? '중작업(26.7℃) 초과' : '전 작업 안전'));
+        note.textContent = modeTxt + ' = ' + m.wbgt.toFixed(1) + '℃ (' + judge + '). 추정 HSI ≈ ' + m.hsi + '%.';
+      }
+
+      function drawArrow(ctx, x1, y1, x2, y2, color, lw) {
+        const ang = Math.atan2(y2 - y1, x2 - x1);
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineWidth = lw || 2.2;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(x2, y2);
+        ctx.lineTo(x2 - 8 * Math.cos(ang - 0.45), y2 - 8 * Math.sin(ang - 0.45));
+        ctx.lineTo(x2 - 8 * Math.cos(ang + 0.45), y2 - 8 * Math.sin(ang + 0.45));
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      function frame(now) {
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        const m = calcMetrics();
+        const splitX = w * 0.46;
+        const pulse = (now * 0.002) % 1;
+
+        // Divider
+        ctx.strokeStyle = P.grid;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(splitX, 16);
+        ctx.lineTo(splitX, h - 16);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Highlight panels on term hover
+        if (st.litTerm === 'heatbal') {
+          ctx.fillStyle = P.accentSoft;
+          ctx.fillRect(8, 8, splitX - 16, h - 16);
+        } else if (st.litTerm === 'wbgt_in' || st.litTerm === 'wbgt_out') {
+          ctx.fillStyle = 'rgba(43, 106, 143, 0.12)';
+          ctx.fillRect(splitX + 8, 8, w - splitX - 16, h - 16);
+        }
+
+        // === LEFT: WORKER HEAT BALANCE (M, R, C, E) ===
+        const cx = splitX * 0.5;
+        const cy = h * 0.54;
+
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('① 인체 열평형: S = M − W ± C ± R − E', 14, 24);
+
+        // Radiant source (Sun if outdoor, Furnace glow if indoor)
+        if (st.outdoor) {
+          ctx.fillStyle = '#E69A28';
+          ctx.beginPath();
+          ctx.arc(38, 56, 15, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.font = 'bold 10px NanumGothic, sans-serif';
+          ctx.fillStyle = P.accent;
+          ctx.fillText('태양 복사(R)', 14, 84);
+        } else {
+          ctx.fillStyle = P.danger;
+          ctx.fillRect(18, 44, 34, 30);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = 'bold 10px NanumGothic, sans-serif';
+          ctx.fillText('열원', 24, 63);
+        }
+
+        // Worker silhouette
+        ctx.fillStyle = m.wbgt >= 30 ? 'rgba(180,84,78,0.22)' : 'rgba(43,106,143,0.18)';
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 2;
+        // Head
+        ctx.beginPath();
+        ctx.arc(cx, cy - 52, 16, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // Torso
+        ctx.beginPath();
+        ctx.roundRect ? ctx.roundRect(cx - 22, cy - 34, 44, 62, 10) : ctx.rect(cx - 22, cy - 34, 44, 62);
+        ctx.fill();
+        ctx.stroke();
+        // Legs
+        ctx.beginPath();
+        ctx.moveTo(cx - 10, cy + 28);
+        ctx.lineTo(cx - 14, cy + 72);
+        ctx.moveTo(cx + 10, cy + 28);
+        ctx.lineTo(cx + 14, cy + 72);
+        ctx.stroke();
+
+        // Core Metabolism M (glowing inside chest)
+        const mRad = 9 + Math.sin(now * 0.006) * 2.5;
+        ctx.fillStyle = P.accent;
+        ctx.beginPath();
+        ctx.arc(cx, cy - 6, mRad, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('M', cx, cy - 2);
+
+        // R (Radiant arrow: toward worker if Tg > 35, else outward)
+        const rIn = st.tg >= 35;
+        if (rIn) {
+          drawArrow(ctx, 56, 68, cx - 26, cy - 16, P.danger, 2.4);
+          ctx.fillStyle = P.danger;
+          ctx.fillText('+R (복사획득)', cx - 54, cy - 34);
+        } else {
+          drawArrow(ctx, cx - 26, cy - 12, 58, cy - 28, P.navyMid, 2.0);
+          ctx.fillStyle = P.navyMid;
+          ctx.fillText('−R (복사방출)', cx - 54, cy - 34);
+        }
+
+        // C (Convection arrow: toward worker if Ta > 35, else outward)
+        const cIn = st.ta >= 35;
+        if (cIn) {
+          drawArrow(ctx, splitX - 18, cy + 8, cx + 28, cy + 8, P.accent, 2.4);
+          ctx.fillStyle = P.accent;
+          ctx.fillText('+C (고온대류)', cx + 52, cy - 4);
+        } else {
+          drawArrow(ctx, cx + 28, cy + 8, splitX - 18, cy + 8, P.navyMid, 2.0);
+          ctx.fillStyle = P.navyMid;
+          ctx.fillText('−C (대류방열)', cx + 52, cy - 4);
+        }
+
+        // E (Evaporation sweat droplets rising!)
+        for (let k = 0; k < 3; k++) {
+          const frac = (pulse + k * 0.33) % 1;
+          const ey = cy - 68 - frac * 34;
+          const ex = cx - 18 + k * 18;
+          ctx.fillStyle = 'rgba(43, 106, 143, ' + (1 - frac).toFixed(2) + ')';
+          ctx.beginPath();
+          ctx.arc(ex, ey, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        drawArrow(ctx, cx, cy - 72, cx, cy - 104, P.ok, 2.2);
+        ctx.fillStyle = P.ok;
+        ctx.fillText('−E (땀 증발: 핵심 냉각!)', cx, cy - 108);
+
+        ctx.fillStyle = P.muted;
+        ctx.font = '11px NanumGothic, sans-serif';
+        ctx.fillText('추정 열압박 HSI ≈ ' + m.hsi + '%', cx, h - 10);
+        ctx.textAlign = 'left';
+
+        // === RIGHT: 3 THERMOMETERS (7:3:0 or 7:2:1) + WBGT BAR ===
+        const rx = splitX + 18;
+        const rw = w - rx - 16;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText(st.outdoor ? '② WBGT 옥외(태양) = 0.7Tnwb + 0.2Tg + 0.1Ta' : '② WBGT 옥내·그늘 = 0.7Tnwb + 0.3Tg', rx, 24);
+
+        const therms = [
+          { lbl: 'Tnwb', sub: '자연습구', val: st.tnwb, wt: 0.7, col: P.navyMid },
+          { lbl: 'Tg', sub: '흑구', val: st.tg, wt: st.outdoor ? 0.2 : 0.3, col: P.navy },
+          { lbl: 'Ta', sub: '건구', val: st.ta, wt: st.outdoor ? 0.1 : 0.0, col: P.accent }
+        ];
+
+        const colW = rw / 3;
+        const tubeTop = 48;
+        const tubeH = Math.max(95, h - 185);
+        therms.forEach(function (th, idx) {
+          const tx = rx + idx * colW + colW * 0.5;
+          const inactive = th.wt === 0;
+          const frac = Math.max(0.05, Math.min(1, (th.val - 10) / 45));
+
+          // Tube outline
+          ctx.fillStyle = inactive ? '#F0F3F5' : P.tint;
+          ctx.fillRect(tx - 9, tubeTop, 18, tubeH);
+          ctx.strokeStyle = inactive ? P.grid : P.navy;
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(tx - 9, tubeTop, 18, tubeH);
+
+          // Mercury column
+          const fh = tubeH * frac;
+          ctx.fillStyle = inactive ? '#CBD5DE' : th.col;
+          ctx.fillRect(tx - 6, tubeTop + tubeH - fh, 12, fh);
+
+          // Bulb at bottom
+          ctx.beginPath();
+          ctx.arc(tx, tubeTop + tubeH + 8, 12, 0, Math.PI * 2);
+          ctx.fillStyle = inactive ? '#CBD5DE' : (idx === 1 ? '#1C2B36' : th.col);
+          ctx.fill();
+          ctx.strokeStyle = P.navy;
+          ctx.stroke();
+
+          // Wet wick on Tnwb
+          if (idx === 0) {
+            ctx.strokeStyle = P.ok;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(tx + 9, tubeTop + tubeH + 14);
+            ctx.lineTo(tx + 17, tubeTop + tubeH + 24);
+            ctx.stroke();
+          }
+
+          ctx.textAlign = 'center';
+          ctx.font = 'bold 11px NanumGothic, sans-serif';
+          ctx.fillStyle = inactive ? P.muted : P.navy;
+          ctx.fillText(th.lbl + ' ' + th.val.toFixed(1) + '℃', tx, tubeTop - 6);
+          ctx.fillStyle = inactive ? P.muted : P.accent;
+          ctx.fillText('비중 ' + Math.round(th.wt * 100) + '%', tx, tubeTop + tubeH + 34);
+          ctx.font = '10px NanumGothic, sans-serif';
+          ctx.fillStyle = P.muted;
+          ctx.fillText(inactive ? '(미사용)' : '기여 ' + (th.val * th.wt).toFixed(1) + '℃', tx, tubeTop + tubeH + 48);
+        });
+        ctx.textAlign = 'left';
+
+        // Bottom WBGT gauge bar with OEL lines (26.7 / 28 / 30)
+        const gY = h - 54;
+        const gH = 22;
+        ctx.fillStyle = P.tint;
+        ctx.fillRect(rx, gY, rw, gH);
+        ctx.strokeStyle = P.grid;
+        ctx.strokeRect(rx, gY, rw, gH);
+
+        const wMin = 20;
+        const wMax = 38;
+        const wFrac = Math.max(0, Math.min(1, (m.wbgt - wMin) / (wMax - wMin)));
+        ctx.fillStyle = m.wbgt >= 30 ? P.danger : (m.wbgt >= 26.7 ? P.accent : P.ok);
+        ctx.fillRect(rx, gY, rw * wFrac, gH);
+
+        // Exposure limit ticks
+        [
+          { v: 26.7, lbl: '중26.7' },
+          { v: 28.0, lbl: '중등28' },
+          { v: 30.0, lbl: '경30' }
+        ].forEach(function (lim) {
+          const lx = rx + ((lim.v - wMin) / (wMax - wMin)) * rw;
+          ctx.strokeStyle = P.navy;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(lx, gY - 3);
+          ctx.lineTo(lx, gY + gH + 3);
+          ctx.stroke();
+          ctx.textAlign = 'center';
+          ctx.font = '9px NanumGothic, sans-serif';
+          ctx.fillStyle = P.navy;
+          ctx.fillText(lim.lbl, lx, gY + gH + 14);
+        });
+        ctx.textAlign = 'left';
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('WBGT = ' + m.wbgt.toFixed(1) + ' ℃', rx, gY - 7);
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('mode-in').addEventListener('click', function () { st.outdoor = false; updateUI(); });
+      document.getElementById('mode-out').addEventListener('click', function () { st.outdoor = true; updateUI(); });
+      document.getElementById('sl-tnwb').addEventListener('input', function (e) { st.tnwb = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-tg').addEventListener('input', function (e) { st.tg = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-ta').addEventListener('input', function (e) { st.ta = parseFloat(e.target.value); updateUI(); });
+
+      function setTemps(tn, tg, ta, out) {
+        st.tnwb = tn; st.tg = tg; st.ta = ta; st.outdoor = out;
+        document.getElementById('sl-tnwb').value = String(tn);
+        document.getElementById('sl-tg').value = String(tg);
+        document.getElementById('sl-ta').value = String(ta);
+        updateUI();
+      }
+      document.getElementById('pre-foundry').addEventListener('click', function () { setTemps(30, 34, 32, false); });
+      document.getElementById('pre-sun').addEventListener('click', function () { setTemps(30, 34, 32, true); });
+      document.getElementById('pre-safe').addEventListener('click', function () { setTemps(25, 30, 28, false); });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+        if (term === 'wbgt_in') { st.outdoor = false; updateUI(); }
+        else if (term === 'wbgt_out') { st.outdoor = true; updateUI(); }
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

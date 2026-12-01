@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w07 방사선 반가층(HVL) 차폐 · 반감기 · 선량가중치(w_R)</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span id="stage-title">반가층(HVL) 차폐판 0~5장 지수감쇠 (1/2 → 1/4 → 1/8) &amp; 반감기 곡선</span>
+        <span class="embed-badge">Canvas Radiation Decay Lab</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="방사선 반가층 차폐와 반감기 지수감쇠 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="kpi-grid">
+        <div class="kpi-box is-accent">
+          <div class="kpi-label">투과율 / 잔존비 (1/2)ⁿ</div>
+          <div class="kpi-value" id="kpi-rem">12.5% (1/8)</div>
+        </div>
+        <div class="kpi-box" id="kpi-sv-box">
+          <div class="kpi-label">등가선량 H = D · w_R</div>
+          <div class="kpi-value" id="kpi-sv">10.0 mSv</div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>차폐판 수 / 반감기 경과 횟수 n</span><span class="control-val" id="val-n">3 장 (3 T½)</span></div>
+        <input type="range" id="sl-n" min="0" max="5" step="1" value="3">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>흡수선량 D (mGy) [1 Gy = 100 rad]</span><span class="control-val" id="val-d">0.5 mGy</span></div>
+        <input type="range" id="sl-d" min="0.1" max="5.0" step="0.1" value="0.5">
+      </div>
+
+      <div class="toggle-row">
+        <button type="button" class="chip-btn" id="wr-gamma">γ·X·β선 (w_R=1)</button>
+        <button type="button" class="chip-btn" id="wr-neut">중성자 (w_R=10)</button>
+        <button type="button" class="chip-btn active accent" id="wr-alpha">α선 (w_R=20)</button>
+      </div>
+
+      <div class="preset-row">
+        <button type="button" class="chip-btn" id="pre-0">0 HVL (100%)</button>
+        <button type="button" class="chip-btn" id="pre-1">1 HVL (50%)</button>
+        <button type="button" class="chip-btn" id="pre-3">3 HVL (12.5%)</button>
+        <button type="button" class="chip-btn" id="pre-5">5 HVL (3.1%)</button>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        반가층(HVL) 납판 1장을 통과할 때마다 방사선 세기는 정확히 1/2로 꺾입니다! 3장이면 (1/2)³ = 1/8(12.5%)만 통과합니다.
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        n: 3,      // HVL plates or half-lives (0..5)
+        dose: 0.5, // mGy
+        wr: 20,    // radiation weighting factor
+        litTerm: null
+      };
+
+      function updateUI() {
+        const frac = Math.pow(0.5, st.n);
+        const denom = Math.pow(2, st.n);
+        const hSv = st.dose * st.wr;
+
+        document.getElementById('val-n').textContent = st.n + ' 장 (' + st.n + ' T½)';
+        document.getElementById('val-d').textContent = st.dose.toFixed(1) + ' mGy (' + (st.dose * 0.1).toFixed(2) + ' rad)';
+        document.getElementById('kpi-rem').textContent = (frac * 100).toFixed(1) + '% (1/' + denom + ')';
+        document.getElementById('kpi-sv').textContent = hSv.toFixed(1) + ' mSv';
+
+        document.getElementById('wr-gamma').classList.toggle('active', st.wr === 1);
+        document.getElementById('wr-neut').classList.toggle('active', st.wr === 10);
+        document.getElementById('wr-alpha').classList.toggle('active', st.wr === 20);
+
+        const svBox = document.getElementById('kpi-sv-box');
+        svBox.classList.remove('is-danger', 'is-accent', 'is-ok');
+        if (hSv >= 20) svBox.classList.add('is-danger');
+        else if (hSv >= 5) svBox.classList.add('is-accent');
+        else svBox.classList.add('is-ok');
+
+        const note = document.getElementById('insight-note');
+        if (st.litTerm === 'dose_wt') {
+          note.textContent = '흡수선량 ' + st.dose.toFixed(1) + ' mGy × 가중치 w_R(' + st.wr + ') = 등가선량 ' + hSv.toFixed(1) + ' mSv (= ' + (hSv * 0.1).toFixed(2) + ' rem). α선은 내부피폭 시 20배 위험!';
+        } else if (st.litTerm === 'activity') {
+          note.textContent = '1 Ci = 3.7×10¹⁰ Bq (초당 붕괴수). 붕괴상수 λ = 0.693 / T½이며 반감기 ' + st.n + '회 후 방사능은 1/' + denom + '로 감소합니다.';
+        } else {
+          note.textContent = 'HVL ' + st.n + '장 통과(또는 반감기 ' + st.n + '회 경과) → 잔존량 (1/2)^' + st.n + ' = 1/' + denom + ' (' + (frac * 100).toFixed(1) + '%, 차폐율 ' + ((1 - frac) * 100).toFixed(1) + '%).';
+        }
+      }
+
+      function frame(now) {
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        const splitY = h * 0.50;
+        const pulse = (now * 0.0012) % 1;
+
+        // Horizontal divider
+        ctx.strokeStyle = P.grid;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(14, splitY);
+        ctx.lineTo(w - 14, splitY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        if (st.litTerm === 'hvl') {
+          ctx.fillStyle = P.accentSoft;
+          ctx.fillRect(8, 8, w - 16, splitY - 14);
+        } else if (st.litTerm === 'halflife') {
+          ctx.fillStyle = 'rgba(43, 106, 143, 0.12)';
+          ctx.fillRect(8, splitY + 6, w - 16, h - splitY - 14);
+        }
+
+        // === TOP: HVL SHIELDING PLATES (0..5) WITH 16 ANIMATED RAYS ===
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('① 반가층(HVL) 차폐: 판 1장마다 투과 방사선 정확히 1/2 감소!', 16, 24);
+
+        const srcX = 42;
+        const endX = w - 34;
+        const beamTop = 44;
+        const beamBot = splitY - 26;
+        const plateStartX = 112;
+        const plateSpacing = Math.min(68, (endX - plateStartX - 50) / 5);
+
+        // Radiation source icon
+        const midY = (beamTop + beamBot) / 2;
+        ctx.fillStyle = P.accent;
+        ctx.beginPath();
+        ctx.arc(srcX, midY, 16, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillText('선원', srcX, midY + 4);
+
+        // 16 rays: each plate k (1..n) stops half of the remaining rays!
+        const totalRays = 16;
+        for (let r = 0; r < totalRays; r++) {
+          const ry = beamTop + 6 + (r / (totalRays - 1)) * (beamBot - beamTop - 12);
+          // Determine which plate stops this ray:
+          // Ray r survives plate k iff (r % 2^k) === 0 (or orderly bit-count so 16->8->4->2->1)
+          let stopPlate = 6; // passes all
+          for (let k = 1; k <= st.n; k++) {
+            const stride = Math.pow(2, k);
+            if (r % stride !== 0) {
+              stopPlate = k;
+              break;
+            }
+          }
+          const stopX = stopPlate <= st.n
+            ? plateStartX + (stopPlate - 1) * plateSpacing
+            : endX;
+          const survived = stopPlate > st.n;
+
+          ctx.strokeStyle = survived ? P.danger : 'rgba(192, 86, 33, 0.35)';
+          ctx.lineWidth = survived ? 2.2 : 1.3;
+          ctx.beginPath();
+          ctx.moveTo(srcX + 18, ry);
+          ctx.lineTo(stopX, ry);
+          ctx.stroke();
+
+          // Moving photon dot along ray
+          const dotX = srcX + 18 + pulse * (stopX - (srcX + 18));
+          ctx.fillStyle = survived ? P.danger : P.accent;
+          ctx.beginPath();
+          ctx.arc(dotX, ry, survived ? 2.8 : 2.0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Draw HVL lead plates
+        for (let k = 1; k <= 5; k++) {
+          const px = plateStartX + (k - 1) * plateSpacing;
+          const active = k <= st.n;
+          ctx.fillStyle = active ? P.navy : 'rgba(201, 220, 234, 0.25)';
+          ctx.fillRect(px - 6, beamTop - 4, 12, beamBot - beamTop + 8);
+          ctx.strokeStyle = active ? '#FFFFFF' : P.grid;
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(px - 6, beamTop - 4, 12, beamBot - beamTop + 8);
+
+          ctx.font = 'bold 10px NanumGothic, sans-serif';
+          ctx.fillStyle = active ? P.navy : P.muted;
+          ctx.fillText(active ? ('1/' + Math.pow(2, k)) : ('#' + k), px, beamBot + 18);
+        }
+
+        // Detector at right
+        ctx.fillStyle = P.tint;
+        ctx.fillRect(endX, beamTop, 20, beamBot - beamTop);
+        ctx.strokeStyle = P.navy;
+        ctx.strokeRect(endX, beamTop, 20, beamBot - beamTop);
+        ctx.textAlign = 'left';
+
+        // === BOTTOM: EXPONENTIAL DECAY CURVE (1/2)^n ===
+        const gx = 48;
+        const gy = splitY + 34;
+        const gw = w - gx - 24;
+        const gh = h - gy - 30;
+
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('② 반감기 · 반가층 지수감쇠 곡선: N(t)/N₀ = (1/2)ⁿ  [현재 n = ' + st.n + ' → ' + (Math.pow(0.5, st.n) * 100).toFixed(1) + '%]', 16, splitY + 22);
+
+        ctx.fillStyle = P.surface;
+        ctx.fillRect(gx, gy, gw, gh);
+        ctx.strokeStyle = P.grid;
+        ctx.strokeRect(gx, gy, gw, gh);
+
+        // Horizontal 50% & 25% grid lines
+        [0.5, 0.25, 0.125].forEach(function (val) {
+          const yy = gy + gh - val * gh;
+          ctx.strokeStyle = P.grid;
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath();
+          ctx.moveTo(gx, yy);
+          ctx.lineTo(gx + gw, yy);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.font = '9px NanumGothic, sans-serif';
+          ctx.fillStyle = P.muted;
+          ctx.textAlign = 'right';
+          ctx.fillText(Math.round(val * 100) + '%', gx - 5, yy + 3);
+        });
+
+        // Smooth exponential curve
+        ctx.strokeStyle = P.navyMid;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        for (let u = 0; u <= 5; u += 0.05) {
+          const px = gx + (u / 5) * gw;
+          const py = gy + gh - Math.pow(0.5, u) * gh;
+          if (u === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+
+        // Fill under curve up to current n
+        ctx.fillStyle = 'rgba(192, 86, 33, 0.14)';
+        ctx.beginPath();
+        ctx.moveTo(gx, gy + gh);
+        for (let u = 0; u <= st.n; u += 0.05) {
+          const px = gx + (u / 5) * gw;
+          const py = gy + gh - Math.pow(0.5, u) * gh;
+          ctx.lineTo(px, py);
+        }
+        ctx.lineTo(gx + (st.n / 5) * gw, gy + gh);
+        ctx.closePath();
+        ctx.fill();
+
+        // Integer markers 0..5
+        ctx.textAlign = 'center';
+        for (let k = 0; k <= 5; k++) {
+          const px = gx + (k / 5) * gw;
+          const py = gy + gh - Math.pow(0.5, k) * gh;
+          const isCur = k === st.n;
+          ctx.fillStyle = isCur ? P.accent : P.navy;
+          ctx.beginPath();
+          ctx.arc(px, py, isCur ? 6 : 3.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.font = isCur ? 'bold 10px NanumGothic, sans-serif' : '10px NanumGothic, sans-serif';
+          ctx.fillStyle = isCur ? P.accent : P.muted;
+          ctx.fillText(k + 'T½', px, gy + gh + 14);
+          if (isCur) {
+            ctx.fillText('1/' + Math.pow(2, k) + ' (' + (Math.pow(0.5, k) * 100).toFixed(1) + '%)', Math.min(gx + gw - 36, Math.max(gx + 36, px)), Math.max(gy + 14, py - 10));
+          }
+        }
+        ctx.textAlign = 'left';
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('sl-n').addEventListener('input', function (e) { st.n = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-d').addEventListener('input', function (e) { st.dose = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('wr-gamma').addEventListener('click', function () { st.wr = 1; updateUI(); });
+      document.getElementById('wr-neut').addEventListener('click', function () { st.wr = 10; updateUI(); });
+      document.getElementById('wr-alpha').addEventListener('click', function () { st.wr = 20; updateUI(); });
+
+      function setN(v) { st.n = v; document.getElementById('sl-n').value = String(v); updateUI(); }
+      document.getElementById('pre-0').addEventListener('click', function () { setN(0); });
+      document.getElementById('pre-1').addEventListener('click', function () { setN(1); });
+      document.getElementById('pre-3').addEventListener('click', function () { setN(3); });
+      document.getElementById('pre-5').addEventListener('click', function () { setN(5); });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+        updateUI();
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

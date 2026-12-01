@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w13 호흡보호구 보호계수(PF·MUC) 밀착 틈새 &amp; 정화통 수명</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span>마스크 안팎 입자 유동 · 밀착 틈새 누설(PF 붕괴) &amp; 정화통 유효시간</span>
+        <span class="embed-badge">Canvas Particle Leak Engine</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="마스크 안팎 입자 유동과 밀착 틈새 누설 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="kpi-grid">
+        <div class="kpi-box is-ok" id="kpi-pf-box">
+          <div class="kpi-label">실효 보호계수 PF (C₀/C₁)</div>
+          <div class="kpi-value" id="kpi-pf">100.0</div>
+        </div>
+        <div class="kpi-box is-accent">
+          <div class="kpi-label">마스크 내부 농도 C₁</div>
+          <div class="kpi-value" id="kpi-c1">3.0 ppm</div>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-box" id="kpi-muc-box">
+          <div class="kpi-label">최대사용농도 MUC</div>
+          <div class="kpi-value" id="kpi-muc">750 ppm</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">정화통 유효시간 t</div>
+          <div class="kpi-value" id="kpi-time">400 분</div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>안면부 밀착 틈새 (0→3 mm)</span>
+          <span class="control-val" id="val-gap">0.0 mm (완벽 밀착)</span>
+        </div>
+        <input type="range" id="sl-gap" min="0" max="3.0" step="0.1" value="0.0">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>외부 공기 농도 C₀</span>
+          <span class="control-val" id="val-c0">300 ppm</span>
+        </div>
+        <input type="range" id="sl-c0" min="50" max="1000" step="10" value="300">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>노출기준 TLV · 할당보호계수 APF</span>
+          <span class="control-val" id="val-tlvapf">TLV 30 · APF 25</span>
+        </div>
+        <input type="range" id="sl-tlv" min="5" max="100" step="5" value="30">
+        <div class="toggle-row">
+          <button type="button" class="chip-btn" id="apf-10">반면 10</button>
+          <button type="button" class="chip-btn active" id="apf-25">반면 25</button>
+          <button type="button" class="chip-btn" id="apf-50">전면 50</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>정화통 작업장 농도 C_w (표준 0.4%·100분)</span>
+          <span class="control-val" id="val-cw">0.10 %</span>
+        </div>
+        <input type="range" id="sl-cw" min="0.05" max="0.80" step="0.05" value="0.10">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>빠른 프리셋</span></div>
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-tight">완벽 밀착(0mm)</button>
+          <button type="button" class="chip-btn" id="pre-leak">1.5mm 틈새 붕괴</button>
+          <button type="button" class="chip-btn" id="pre-pf25">기출 PF=25</button>
+          <button type="button" class="chip-btn" id="pre-cart">정화통 0.4%→0.1%</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        필터 효율이 99%라도 얼굴에 1 mm 틈만 벌어지면 공기가 저항이 없는 틈으로 우회(바이패스)해 보호계수가 급락합니다!
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        gap: 0.0,
+        c0: 300,
+        tlv: 30,
+        apf: 25,
+        cw: 0.10,
+        ts: 100,
+        cs: 0.40,
+        litTerm: null
+      };
+
+      const spGap = new window.IHPhysics.SpringValue(0.0, 90, 13);
+
+      // Particle pool for exterior & mask cavity airflow
+      const particles = [];
+      for (let i = 0; i < 95; i++) {
+        particles.push({
+          x: Math.random(),
+          y: Math.random(),
+          vx: 0.16 + Math.random() * 0.12,
+          vy: (Math.random() - 0.5) * 0.03,
+          state: 'outside', // 'outside' | 'leaked' | 'captured'
+          size: 2.2 + Math.random() * 1.4
+        });
+      }
+
+      function compute() {
+        // Base filter penetration 1% (PF = 100 when sealed), plus nonlinear bypass leak from gap (mm)
+        const filterPen = 0.01;
+        const leakFrac = Math.min(0.45, 0.03 * st.gap + 0.095 * st.gap * st.gap);
+        const totalPen = Math.min(0.95, filterPen + leakFrac);
+        const pf = 1 / totalPen;
+        const c1 = st.c0 / pf;
+        const muc = st.tlv * st.apf;
+        const reqApf = st.c0 / st.tlv;
+        const tLife = (st.ts * st.cs) / st.cw;
+        const safeInside = c1 <= st.tlv;
+        const safeMuc = st.c0 <= muc;
+        return { pf, c1, muc, reqApf, tLife, leakFrac, safeInside, safeMuc };
+      }
+
+      function updateUI() {
+        const r = compute();
+        spGap.setTarget(st.gap);
+
+        document.getElementById('val-gap').textContent =
+          st.gap === 0 ? '0.0 mm (완벽 밀착)' : st.gap.toFixed(1) + ' mm (누설 ' + (r.leakFrac * 100).toFixed(1) + '%)';
+        document.getElementById('val-c0').textContent = st.c0.toFixed(0) + ' ppm';
+        document.getElementById('val-tlvapf').textContent = 'TLV ' + st.tlv + ' · APF ' + st.apf;
+        document.getElementById('val-cw').textContent = st.cw.toFixed(2) + ' %';
+
+        const pfBox = document.getElementById('kpi-pf-box');
+        pfBox.classList.remove('is-ok', 'is-accent', 'is-danger');
+        if (r.pf >= r.reqApf) pfBox.classList.add('is-ok');
+        else if (r.pf >= 10) pfBox.classList.add('is-accent');
+        else pfBox.classList.add('is-danger');
+        document.getElementById('kpi-pf').textContent = r.pf >= 10 ? r.pf.toFixed(1) : r.pf.toFixed(2);
+        document.getElementById('kpi-c1').textContent = r.c1.toFixed(1) + ' ppm';
+
+        const mucBox = document.getElementById('kpi-muc-box');
+        mucBox.classList.remove('is-ok', 'is-danger');
+        mucBox.classList.add(r.safeMuc ? 'is-ok' : 'is-danger');
+        document.getElementById('kpi-muc').textContent = r.muc.toFixed(0) + ' ppm';
+        document.getElementById('kpi-time').textContent = r.tLife.toFixed(0) + ' 분';
+
+        document.getElementById('apf-10').classList.toggle('active', st.apf === 10);
+        document.getElementById('apf-25').classList.toggle('active', st.apf === 25);
+        document.getElementById('apf-50').classList.toggle('active', st.apf === 50);
+
+        const note = document.getElementById('insight-note');
+        if (st.gap > 0.2) {
+          note.textContent =
+            '밀착 틈새 ' + st.gap.toFixed(1) + ' mm → 실효 PF가 ' + r.pf.toFixed(1) + '로 급락하고 내부 농도 C₁=' +
+            r.c1.toFixed(1) + ' ppm(TLV ' + st.tlv + ' ppm ' + (r.safeInside ? '이내' : '초과!') + '). 요구 최소 APF = ' + r.reqApf.toFixed(1) + '.';
+        } else {
+          note.textContent =
+            '완벽 밀착 시 필터를 통과한 1%만 유입(PF=100, C₁=' + r.c1.toFixed(1) + ' ppm). 정화통 수명 t = (100×0.4)/' +
+            st.cw.toFixed(2) + ' = ' + r.tLife.toFixed(0) + '분.';
+        }
+      }
+
+      let lastTime = performance.now();
+      function frame(now) {
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        const curGap = Math.max(0, spGap.step(dt));
+        const r = compute();
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        // === TOP 72%: Respirator Cross-Section & Particle Field ===
+        const simH = Math.max(190, Math.round(h * 0.70));
+        const maskX = Math.round(w * 0.46);
+        const faceX = Math.round(w * 0.74);
+        const midY = Math.round(simH * 0.52);
+        const maskHalfH = Math.min(72, simH * 0.34);
+        const gapPx = curGap * 7.5;
+
+        // Zone background tint: Outside (left) vs Mask Cavity (right)
+        ctx.fillStyle = 'rgba(43, 106, 143, 0.08)';
+        ctx.fillRect(14, 24, maskX - 14, simH - 30);
+
+        const cavityDanger = Math.min(0.32, (r.c1 / Math.max(1, st.tlv)) * 0.14);
+        ctx.fillStyle = r.safeInside
+          ? 'rgba(30, 107, 82, 0.09)'
+          : 'rgba(180, 84, 78, ' + cavityDanger.toFixed(2) + ')';
+        ctx.fillRect(maskX, midY - maskHalfH, faceX - maskX, maskHalfH * 2);
+
+        // Zone titles
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillStyle = st.litTerm === 'pf' ? P.accent : P.navy;
+        ctx.fillText('외부 오염공기 C₀ = ' + st.c0 + ' ppm', 22, 18);
+        ctx.fillStyle = r.safeInside ? P.ok : P.danger;
+        ctx.fillText('마스크 내부 C₁ = ' + r.c1.toFixed(1) + ' ppm (PF=' + r.pf.toFixed(1) + ')', maskX + 6, 18);
+
+        // Draw worker face profile on right
+        ctx.fillStyle = '#F2E4D8';
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(faceX + 26, 28);
+        ctx.quadraticCurveTo(faceX + 4, midY - maskHalfH - 12, faceX, midY - 26);
+        // Nose
+        ctx.lineTo(faceX - 18, midY - 6);
+        ctx.lineTo(faceX, midY + 4);
+        // Mouth & chin
+        ctx.lineTo(faceX - 5, midY + 26);
+        ctx.quadraticCurveTo(faceX - 2, midY + maskHalfH + 14, faceX + 26, simH - 12);
+        ctx.lineTo(w - 14, simH - 12);
+        ctx.lineTo(w - 14, 28);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Eye dot & breathing airway label
+        ctx.fillStyle = P.navy;
+        ctx.beginPath();
+        ctx.arc(faceX + 12, midY - 40, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.font = 'bold 10px NanumGothic, sans-serif';
+        ctx.fillStyle = P.muted;
+        ctx.fillText('호흡역', faceX + 8, midY + 6);
+
+        // Draw Respirator Mask Shell (with top/bottom seal gaps!)
+        const sealTopY = midY - maskHalfH - gapPx;
+        const sealBotY = midY + maskHalfH + gapPx;
+
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(faceX - 2, sealTopY);
+        ctx.quadraticCurveTo(maskX - 8, midY - maskHalfH * 0.9, maskX, midY - 28);
+        ctx.moveTo(maskX, midY + 28);
+        ctx.quadraticCurveTo(maskX - 8, midY + maskHalfH * 0.9, faceX - 2, sealBotY);
+        ctx.stroke();
+
+        // Highlight seal gap glow if gap > 0
+        if (curGap > 0.05) {
+          ctx.fillStyle = 'rgba(192, 86, 33, 0.35)';
+          ctx.fillRect(faceX - 14, sealTopY, 16, Math.max(4, gapPx));
+          ctx.fillRect(faceX - 14, midY + maskHalfH, 16, Math.max(4, gapPx));
+          ctx.fillStyle = P.accent;
+          ctx.font = 'bold 10px NanumGothic, sans-serif';
+          ctx.fillText('틈새 ' + curGap.toFixed(1) + 'mm 누설!', maskX + 16, sealTopY - 6);
+        }
+
+        // Cartridge / Filter Box at front of mask
+        const cartW = 28;
+        const cartH = 58;
+        ctx.fillStyle = P.tint;
+        ctx.fillRect(maskX - cartW, midY - cartH / 2, cartW, cartH);
+        ctx.strokeStyle = st.litTerm === 'cartridge' ? P.accent : P.navyMid;
+        ctx.lineWidth = 2.4;
+        ctx.strokeRect(maskX - cartW, midY - cartH / 2, cartW, cartH);
+        // Active carbon hatch lines inside cartridge
+        ctx.strokeStyle = P.navy4;
+        ctx.lineWidth = 1;
+        for (let yy = midY - cartH / 2 + 8; yy < midY + cartH / 2 - 4; yy += 8) {
+          ctx.beginPath();
+          ctx.moveTo(maskX - cartW + 4, yy);
+          ctx.lineTo(maskX - 4, yy);
+          ctx.stroke();
+        }
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 10px NanumGothic, sans-serif';
+        ctx.fillText('정화통', maskX - cartW - 2, midY + cartH / 2 + 13);
+
+        // Update & draw particles
+        const simLeft = 18;
+        const simTop = 28;
+        const simBot = simH - 10;
+        const leakProb = Math.min(0.85, r.leakFrac * 2.1);
+
+        particles.forEach(function (pt) {
+          const px = simLeft + pt.x * (faceX - simLeft - 6);
+          const py = simTop + pt.y * (simBot - simTop);
+
+          pt.x += pt.vx * dt;
+          pt.y += pt.vy * dt;
+
+          // Pull toward gap when near mask edge and gap is open
+          const nearMask = px >= maskX - cartW - 6 && px <= maskX + 8;
+          if (pt.state === 'outside' && nearMask) {
+            if (Math.random() < leakProb && curGap > 0.05) {
+              pt.state = 'leaked';
+              // Route through top or bottom gap
+              const goTop = pt.y < 0.5;
+              pt.y = ((goTop ? sealTopY + 3 : sealBotY - 3) - simTop) / (simBot - simTop);
+              pt.vx = 0.28;
+              pt.vy = goTop ? 0.10 : -0.10;
+            } else if (py > midY - cartH / 2 && py < midY + cartH / 2) {
+              // Hits cartridge filter: 99% captured!
+              if (Math.random() < 0.02) {
+                pt.state = 'leaked';
+                pt.vx = 0.14;
+              } else {
+                pt.state = 'captured';
+              }
+            } else {
+              // Bounce outside mask shell
+              pt.x = 0.01;
+              pt.y = 0.08 + Math.random() * 0.84;
+            }
+          }
+
+          if (pt.state === 'captured' || pt.x > 0.98 || pt.y < 0.02 || pt.y > 0.98) {
+            pt.x = Math.random() * 0.06;
+            pt.y = 0.08 + Math.random() * 0.84;
+            pt.vx = 0.16 + Math.random() * 0.12;
+            pt.vy = (Math.random() - 0.5) * 0.03;
+            pt.state = 'outside';
+          }
+
+          const drawX = simLeft + pt.x * (faceX - simLeft - 6);
+          const drawY = simTop + pt.y * (simBot - simTop);
+          ctx.beginPath();
+          ctx.arc(drawX, drawY, pt.size, 0, Math.PI * 2);
+          ctx.fillStyle = pt.state === 'leaked' ? P.danger : P.navyMid;
+          ctx.fill();
+        });
+
+        // === BOTTOM 28%: Cartridge Service Life & MUC Bar ===
+        const botY = simH + 8;
+        const botH = h - botY - 10;
+        const halfW = Math.round((w - 38) / 2);
+
+        // Left: Cartridge Life t = (ts * Cs) / Cw
+        ctx.fillStyle = P.surface;
+        ctx.fillRect(14, botY, halfW, botH);
+        ctx.strokeStyle = st.litTerm === 'cartridge' ? P.accent : P.grid;
+        ctx.lineWidth = st.litTerm === 'cartridge' ? 2.4 : 1;
+        ctx.strokeRect(14, botY, halfW, botH);
+
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillStyle = st.litTerm === 'cartridge' ? P.accent : P.navy;
+        ctx.fillText('정화통 유효시간 t = (tₛ·Cₛ)/C_w', 22, botY + 18);
+
+        const barW = halfW - 20;
+        const lifeFrac = Math.min(1, r.tLife / 800);
+        ctx.fillStyle = P.tint;
+        ctx.fillRect(22, botY + 28, barW, 18);
+        ctx.fillStyle = r.tLife < 60 ? P.danger : P.navyMid;
+        ctx.fillRect(22, botY + 28, Math.max(8, barW * lifeFrac), 18);
+
+        ctx.fillStyle = P.ink;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillText(
+          '(100×0.40) / ' + st.cw.toFixed(2) + ' = ' + r.tLife.toFixed(0) + ' 분',
+          22,
+          botY + botH - 10
+        );
+
+        // Right: MUC = TLV * APF vs C0
+        const rx2 = 14 + halfW + 10;
+        ctx.fillStyle = P.surface;
+        ctx.fillRect(rx2, botY, halfW, botH);
+        ctx.strokeStyle = (st.litTerm === 'muc' || st.litTerm === 'apf') ? P.accent : P.grid;
+        ctx.lineWidth = (st.litTerm === 'muc' || st.litTerm === 'apf') ? 2.4 : 1;
+        ctx.strokeRect(rx2, botY, halfW, botH);
+
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillStyle = (st.litTerm === 'muc' || st.litTerm === 'apf') ? P.accent : P.navy;
+        ctx.fillText('MUC = TLV × APF  vs  C₀', rx2 + 10, botY + 18);
+
+        const maxScale = Math.max(r.muc, st.c0, 100);
+        ctx.fillStyle = P.tint;
+        ctx.fillRect(rx2 + 10, botY + 28, barW, 18);
+        ctx.fillStyle = r.safeMuc ? P.ok : P.danger;
+        ctx.fillRect(rx2 + 10, botY + 28, Math.max(6, (st.c0 / maxScale) * barW), 18);
+        // MUC threshold line
+        const mucX = rx2 + 10 + (r.muc / maxScale) * barW;
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(mucX, botY + 25);
+        ctx.lineTo(mucX, botY + 49);
+        ctx.stroke();
+
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillStyle = r.safeMuc ? P.ok : P.danger;
+        ctx.fillText(
+          'MUC ' + r.muc + ' ppm · 요구 APF ' + r.reqApf.toFixed(1) + (r.safeMuc ? ' (적합)' : ' (초과!)'),
+          rx2 + 10,
+          botY + botH - 10
+        );
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('sl-gap').addEventListener('input', function (e) { st.gap = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-c0').addEventListener('input', function (e) { st.c0 = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-tlv').addEventListener('input', function (e) { st.tlv = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-cw').addEventListener('input', function (e) { st.cw = parseFloat(e.target.value); updateUI(); });
+
+      document.getElementById('apf-10').addEventListener('click', function () { st.apf = 10; updateUI(); });
+      document.getElementById('apf-25').addEventListener('click', function () { st.apf = 25; updateUI(); });
+      document.getElementById('apf-50').addEventListener('click', function () { st.apf = 50; updateUI(); });
+
+      function setPreset(gap, c0, tlv, apf, cw) {
+        st.gap = gap; st.c0 = c0; st.tlv = tlv; st.apf = apf; st.cw = cw;
+        document.getElementById('sl-gap').value = String(gap);
+        document.getElementById('sl-c0').value = String(c0);
+        document.getElementById('sl-tlv').value = String(tlv);
+        document.getElementById('sl-cw').value = String(cw);
+        updateUI();
+      }
+
+      document.getElementById('pre-tight').addEventListener('click', function () { setPreset(0.0, 300, 30, 25, 0.10); });
+      document.getElementById('pre-leak').addEventListener('click', function () { setPreset(1.5, 300, 30, 25, 0.10); });
+      document.getElementById('pre-pf25').addEventListener('click', function () { setPreset(0.4, 300, 15, 25, 0.10); });
+      document.getElementById('pre-cart').addEventListener('click', function () { setPreset(0.0, 300, 30, 25, 0.10); });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

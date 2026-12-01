@@ -1,0 +1,567 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w10 슬롯 · 캐노피 · 포위식 후드 실험실</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span id="stage-title">① 도금조 슬롯 후드: 개방 원주별 흡입 각도 & 계수 C</span>
+        <span class="embed-badge">2-Tab FlowField Lab</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="슬롯 후드와 캐노피 후드 기류 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="control-group">
+        <div class="control-label"><span>후드 유형 탭 선택</span></div>
+        <div class="toggle-row">
+          <button type="button" class="chip-btn active" id="tab-slot">① 슬롯 후드 (도금조)</button>
+          <button type="button" class="chip-btn" id="tab-canopy">② 캐노피 후드 (열원)</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-box is-accent">
+          <div class="kpi-label" id="kpi-1-lbl">필요 송풍량 Q (m³/s)</div>
+          <div class="kpi-value" id="kpi-1-val">44.4 m³/s</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label" id="kpi-2-lbl">분당 환산 Q (m³/min)</div>
+          <div class="kpi-value" id="kpi-2-val">2,664 m³/min</div>
+        </div>
+        <div class="kpi-box" id="kpi-3-box">
+          <div class="kpi-label" id="kpi-3-lbl">적용 계수 C / 흡입각</div>
+          <div class="kpi-value" id="kpi-3-val">3.7 (ACGIH 자유)</div>
+        </div>
+        <div class="kpi-box is-ok">
+          <div class="kpi-label" id="kpi-4-lbl">포위식 기준 Q = V·A</div>
+          <div class="kpi-value" id="kpi-4-val">최소 풍량 참고</div>
+        </div>
+      </div>
+
+      <!-- Slot controls -->
+      <div id="panel-slot">
+        <div class="control-group">
+          <div class="control-label"><span>개방 원주 / 플랜지 단계 (계수 C)</span></div>
+          <div class="toggle-row">
+            <button type="button" class="chip-btn" id="c-full">전원주 5.0</button>
+            <button type="button" class="chip-btn active" id="c-acgih">ACGIH 3.7</button>
+            <button type="button" class="chip-btn" id="c-3q">3/4원주 4.1</button>
+            <button type="button" class="chip-btn" id="c-half">1/2·플랜지 2.8</button>
+            <button type="button" class="chip-btn" id="c-1q">1/4원주 1.6</button>
+          </div>
+        </div>
+
+        <div class="control-group" style="margin-top:8px;">
+          <div class="control-label">
+            <span>슬롯 길이 L</span>
+            <span class="control-val" id="val-l">3.0 m</span>
+          </div>
+          <input type="range" id="sl-l" min="0.5" max="5.0" step="0.1" value="3.0">
+        </div>
+
+        <div class="control-group" style="margin-top:6px;">
+          <div class="control-label">
+            <span>제어거리 X (슬롯 → 도금조 끝단)</span>
+            <span class="control-val" id="val-x">2.0 m</span>
+          </div>
+          <input type="range" id="sl-x" min="0.3" max="2.5" step="0.1" value="2.0">
+        </div>
+
+        <div class="control-group" style="margin-top:6px;">
+          <div class="control-label">
+            <span>제어속도 Vc</span>
+            <span class="control-val" id="val-vc">2.0 m/s</span>
+          </div>
+          <input type="range" id="sl-vc" min="0.25" max="2.5" step="0.05" value="2.0">
+        </div>
+      </div>
+
+      <!-- Canopy controls -->
+      <div id="panel-canopy" style="display:none;">
+        <div class="control-group">
+          <div class="control-label">
+            <span>열원 크기(지름) E</span>
+            <span class="control-val" id="val-e">1.2 m</span>
+          </div>
+          <input type="range" id="sl-e" min="0.6" max="2.5" step="0.1" value="1.2">
+        </div>
+
+        <div class="control-group" style="margin-top:6px;">
+          <div class="control-label">
+            <span>열원~후드 높이 H</span>
+            <span class="control-val" id="val-h">0.8 m</span>
+          </div>
+          <input type="range" id="sl-h" min="0.3" max="2.0" step="0.05" value="0.8">
+        </div>
+
+        <div class="control-group" style="margin-top:6px;">
+          <div class="control-label">
+            <span>개구면 풍속 V (캐노피 1.4·P·H·V)</span>
+            <span class="control-val" id="val-cv">0.75 m/s</span>
+          </div>
+          <input type="range" id="sl-cv" min="0.3" max="1.5" step="0.05" value="0.75">
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>기출 프리셋</span></div>
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-slot2019">2019 기출 (슬롯 2,664 m³/min)</button>
+          <button type="button" class="chip-btn" id="pre-flange">플랜지 30% 절감 (C=2.6)</button>
+          <button type="button" class="chip-btn" id="pre-canopy">캐노피 적정 H/E ≤ 0.7</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        슬롯 후드(W/L ≤ 0.2)는 Q = C·L·Vc·X로 계산합니다. 자유공간 ACGIH 기준 C = 3.7, 플랜지 부착 시 2.6~2.8로 약 30% 절감됩니다!
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+      const flow = new window.IHPhysics.FlowFieldEngine(110);
+
+      const C_MODES = {
+        full:  { c: 5.0, frac: 1.00, label: '전원주 (360°)', desc: '전원주 개방 (이론 C=5.0)' },
+        acgih: { c: 3.7, frac: 1.00, label: 'ACGIH 자유 (360°)', desc: 'ACGIH 무플랜지 표준 C=3.7' },
+        q3:    { c: 4.1, frac: 0.75, label: '3/4 원주 (270°)', desc: '한쪽 벽면 차단 C=4.1' },
+        half:  { c: 2.8, frac: 0.50, label: '1/2 원주 (180°)', desc: '조 가장자리·플랜지 C=2.8 (ACGIH 2.6)' },
+        q1:    { c: 1.6, frac: 0.25, label: '1/4 원주 (90°)', desc: '양쪽 벽+바닥 차단 C=1.6' }
+      };
+
+      const st = {
+        tab: 'slot', // 'slot' | 'canopy'
+        cKey: 'acgih',
+        cVal: 3.7,
+        slotL: 3.0,
+        slotX: 2.0,
+        slotVc: 2.0,
+        canE: 1.2,
+        canH: 0.8,
+        canV: 0.75,
+        litTerm: null
+      };
+
+      const tabSlot = document.getElementById('tab-slot');
+      const tabCanopy = document.getElementById('tab-canopy');
+      const panelSlot = document.getElementById('panel-slot');
+      const panelCanopy = document.getElementById('panel-canopy');
+
+      const cBtns = {
+        full: document.getElementById('c-full'),
+        acgih: document.getElementById('c-acgih'),
+        q3: document.getElementById('c-3q'),
+        half: document.getElementById('c-half'),
+        q1: document.getElementById('c-1q')
+      };
+
+      function updateUI() {
+        tabSlot.classList.toggle('active', st.tab === 'slot');
+        tabCanopy.classList.toggle('active', st.tab === 'canopy');
+        panelSlot.style.display = st.tab === 'slot' ? '' : 'none';
+        panelCanopy.style.display = st.tab === 'canopy' ? '' : 'none';
+
+        const kpi3Box = document.getElementById('kpi-3-box');
+        kpi3Box.classList.remove('is-ok', 'is-danger');
+
+        if (st.tab === 'slot') {
+          const qs = st.cVal * st.slotL * st.slotVc * st.slotX;
+          const qm = qs * 60;
+          const qEnc = st.slotVc * (st.slotL * 0.3); // example small enclosure face
+          document.getElementById('stage-title').textContent =
+            '① 도금조 슬롯 후드: Q = C·L·Vc·X  (개방 원주별 계수 C)';
+          document.getElementById('val-l').textContent = st.slotL.toFixed(1) + ' m';
+          document.getElementById('val-x').textContent = st.slotX.toFixed(1) + ' m';
+          document.getElementById('val-vc').textContent = st.slotVc.toFixed(2) + ' m/s';
+
+          document.getElementById('kpi-1-lbl').textContent = '필요 송풍량 Q (m³/s)';
+          document.getElementById('kpi-1-val').textContent = qs.toFixed(2) + ' m³/s';
+          document.getElementById('kpi-2-lbl').textContent = '분당 환산 Q (×60)';
+          document.getElementById('kpi-2-val').textContent = Math.round(qm).toLocaleString() + ' m³/min';
+          document.getElementById('kpi-3-lbl').textContent = '계수 C (원주 조건)';
+          document.getElementById('kpi-3-val').textContent = st.cVal.toFixed(1) + ' (' + C_MODES[st.cKey].label + ')';
+          document.getElementById('kpi-4-lbl').textContent = '참고: 포위식 Q = V·A';
+          document.getElementById('kpi-4-val').textContent = (qEnc * 60).toFixed(0) + ' m³/min';
+
+          Object.keys(cBtns).forEach(function (k) {
+            cBtns[k].classList.toggle('active', k === st.cKey);
+          });
+
+          document.getElementById('insight-note').textContent =
+            C_MODES[st.cKey].desc + ': Q = ' + st.cVal.toFixed(1) + ' × ' + st.slotL.toFixed(1) +
+            ' × ' + st.slotVc.toFixed(2) + ' × ' + st.slotX.toFixed(1) + ' = ' + qs.toFixed(2) +
+            ' m³/s (' + Math.round(qm).toLocaleString() + ' m³/min). 포위식(Q=VA)이 가장 적은 풍량으로 포집합니다.';
+        } else {
+          const f3 = st.canE + 0.8 * st.canH; // hood diameter
+          const perim = Math.PI * f3; // perimeter P
+          const qs = 1.4 * perim * st.canH * st.canV;
+          const qm = qs * 60;
+          const he = st.canH / st.canE;
+          const ok = he <= 0.701;
+
+          document.getElementById('stage-title').textContent =
+            '② 열원 캐노피 후드: Q = 1.4·P·H·V  &  후드직경 F₃ = E + 0.8H';
+          document.getElementById('val-e').textContent = st.canE.toFixed(2) + ' m';
+          document.getElementById('val-h').textContent = st.canH.toFixed(2) + ' m';
+          document.getElementById('val-cv').textContent = st.canV.toFixed(2) + ' m/s';
+
+          document.getElementById('kpi-1-lbl').textContent = '필요 송풍량 Q (1.4·P·H·V)';
+          document.getElementById('kpi-1-val').textContent = qs.toFixed(2) + ' m³/s';
+          document.getElementById('kpi-2-lbl').textContent = '분당 환산 Q (×60)';
+          document.getElementById('kpi-2-val').textContent = Math.round(qm).toLocaleString() + ' m³/min';
+          document.getElementById('kpi-3-lbl').textContent = '설치비 H / E (권장 ≤ 0.7)';
+          document.getElementById('kpi-3-val').textContent = he.toFixed(2) + (ok ? ' (적합)' : ' (초과!)');
+          kpi3Box.classList.add(ok ? 'is-ok' : 'is-danger');
+          document.getElementById('kpi-4-lbl').textContent = '후드 직경 F₃ = E + 0.8H';
+          document.getElementById('kpi-4-val').textContent = f3.toFixed(2) + ' m';
+
+          document.getElementById('insight-note').textContent =
+            '열원 상승기류는 위로 올라가며 0.8H만큼(양쪽 0.4H씩) 원뿔 확산합니다. H/E ≤ 0.7을 넘으면 방해기류에 휩쓸려 포집효율이 급락합니다.';
+        }
+      }
+
+      let lastW = 540;
+      let lastH = 380;
+
+      function spawnParticle(w, h) {
+        if (st.tab === 'slot') {
+          const sx = w * 0.28;
+          const sy = h * 0.56;
+          const frac = C_MODES[st.cKey].frac;
+          let ang;
+          if (frac === 0.25) ang = -Math.random() * (Math.PI * 0.48);
+          else if (frac === 0.50) ang = -Math.random() * Math.PI * 0.96;
+          else if (frac === 0.75) ang = -Math.PI * 1.25 + Math.random() * (Math.PI * 1.48);
+          else ang = Math.random() * Math.PI * 2;
+          const r = 55 + Math.random() * Math.min(w * 0.55, 220);
+          return { x: sx + Math.cos(ang) * r, y: sy + Math.sin(ang) * r, size: 1.8 };
+        }
+        // Canopy rising plume
+        const cx = w * 0.50;
+        const baseY = h * 0.82;
+        const ePx = st.canE * 72;
+        return {
+          x: cx + (Math.random() - 0.5) * ePx * 0.9,
+          y: baseY - Math.random() * 14,
+          spread: (Math.random() - 0.5) * 2,
+          size: 2.0
+        };
+      }
+
+      flow.init(function () { return spawnParticle(lastW, lastH); });
+
+      function drawSlotScene(ctx, w, h) {
+        const sx = w * 0.28;
+        const sy = h * 0.56;
+        const frac = C_MODES[st.cKey].frac;
+        const xPx = Math.min(w * 0.56, 70 + st.slotX * 82);
+
+        // Tank body (plating bath on right)
+        ctx.fillStyle = '#E6F0F6';
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 2;
+        ctx.fillRect(sx, sy + 6, xPx + 18, h * 0.30);
+        ctx.strokeRect(sx, sy + 6, xPx + 18, h * 0.30);
+        // Liquid surface
+        ctx.fillStyle = 'rgba(43, 106, 143, 0.25)';
+        ctx.fillRect(sx + 2, sy + 16, xPx + 14, h * 0.30 - 12);
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('도금조 (폭 X = ' + st.slotX.toFixed(1) + ' m, 길이 L = ' + st.slotL.toFixed(1) + ' m)', sx + 10, sy + 36);
+
+        // Blocking walls according to circumference fraction
+        ctx.fillStyle = '#C7D4DE';
+        ctx.strokeStyle = P.navy;
+        if (frac <= 0.75) {
+          // Bottom blocking deck to the left
+          ctx.fillRect(14, sy + 6, sx - 14, 14);
+          ctx.strokeRect(14, sy + 6, sx - 14, 14);
+        }
+        if (frac <= 0.50) {
+          // Full flat flange / tank deck plane
+          ctx.fillStyle = P.navyMid;
+          ctx.fillRect(14, sy + 4, sx - 14, 10);
+        }
+        if (frac <= 0.25) {
+          // Back vertical wall behind slot
+          ctx.fillStyle = P.navyMid;
+          ctx.fillRect(sx - 12, 24, 12, sy - 16);
+        }
+
+        // Suction sector arc highlight
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        if (frac === 0.25) ctx.arc(sx, sy, xPx, -Math.PI * 0.5, 0);
+        else if (frac === 0.50) ctx.arc(sx, sy, xPx, -Math.PI, 0);
+        else if (frac === 0.75) ctx.arc(sx, sy, xPx, -Math.PI * 1.25, Math.PI * 0.25);
+        else ctx.arc(sx, sy, xPx, 0, Math.PI * 2);
+        ctx.closePath();
+        ctx.fillStyle = (st.litTerm === 'coef_c') ? 'rgba(192, 86, 33, 0.16)' : 'rgba(43, 106, 143, 0.10)';
+        ctx.fill();
+        ctx.strokeStyle = (st.litTerm === 'coef_c' || st.litTerm === 'dist_x') ? P.accent : P.navy3;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 4]);
+        ctx.stroke();
+        ctx.restore();
+
+        // Slot duct opening
+        ctx.fillStyle = P.navy;
+        ctx.fillRect(sx - 24, sy - 16, 24, 24);
+        ctx.fillStyle = P.accent;
+        ctx.fillRect(sx - 4, sy - 12, 6, 16);
+
+        // Distance arrow X
+        ctx.strokeStyle = (st.litTerm === 'dist_x') ? P.accent : P.navy;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - 4);
+        ctx.lineTo(sx + xPx, sy - 4);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(sx + xPx, sy - 4, 6, 0, Math.PI * 2);
+        ctx.fillStyle = P.accent;
+        ctx.fill();
+
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.accent;
+        ctx.fillText('X = ' + st.slotX.toFixed(1) + ' m (Vc = ' + st.slotVc.toFixed(2) + ' m/s)', sx + 14, sy - 12);
+
+        ctx.fillStyle = P.navy;
+        ctx.fillText('흡입 영역: ' + C_MODES[st.cKey].label + ' → C = ' + st.cVal.toFixed(1), 16, 24);
+      }
+
+      function drawCanopyScene(ctx, w, h) {
+        const cx = w * 0.50;
+        const baseY = h * 0.82;
+        const scale = Math.min(w * 0.24, 92);
+        const ePx = st.canE * scale;
+        const hPx = Math.min(h * 0.56, st.canH * scale);
+        const f3 = st.canE + 0.8 * st.canH;
+        const f3Px = Math.min(w - 40, f3 * scale);
+        const hoodY = baseY - hPx;
+        const he = st.canH / st.canE;
+
+        // Rising plume cone (expands 0.4H each side -> total +0.8H)
+        ctx.beginPath();
+        ctx.moveTo(cx - ePx / 2, baseY);
+        ctx.lineTo(cx - f3Px / 2, hoodY);
+        ctx.lineTo(cx + f3Px / 2, hoodY);
+        ctx.lineTo(cx + ePx / 2, baseY);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(192, 86, 33, 0.13)';
+        ctx.fill();
+        ctx.strokeStyle = P.accent;
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([5, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Heat source (furnace)
+        ctx.fillStyle = P.accent;
+        ctx.fillRect(cx - ePx / 2, baseY, ePx, 22);
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(cx - ePx / 2, baseY, ePx, 22);
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = '#FFFFFF';
+        ctx.textAlign = 'center';
+        ctx.fillText('열원 E = ' + st.canE.toFixed(2) + ' m', cx, baseY + 15);
+
+        // Canopy hood trapezoid
+        const ductW = Math.max(26, f3Px * 0.22);
+        ctx.beginPath();
+        ctx.moveTo(cx - f3Px / 2, hoodY);
+        ctx.lineTo(cx - ductW / 2, Math.max(24, hoodY - 38));
+        ctx.lineTo(cx + ductW / 2, Math.max(24, hoodY - 38));
+        ctx.lineTo(cx + f3Px / 2, hoodY);
+        ctx.closePath();
+        ctx.fillStyle = P.navy;
+        ctx.fill();
+        ctx.fillRect(cx - ductW / 2, 8, ductW, Math.max(18, hoodY - 44));
+
+        // Labels
+        ctx.fillStyle = (st.litTerm === 'canopy_p') ? P.accent : P.navy;
+        ctx.fillText('후드 직경 F₃ = E + 0.8H = ' + f3.toFixed(2) + ' m', cx, Math.max(20, hoodY - 44));
+
+        ctx.textAlign = 'left';
+        // Height arrow H
+        const ax = cx + f3Px / 2 + 16;
+        ctx.strokeStyle = (st.litTerm === 'canopy_h') ? P.accent : P.navy;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(ax, hoodY);
+        ctx.lineTo(ax, baseY);
+        ctx.stroke();
+        ctx.fillStyle = he <= 0.701 ? P.ok : P.danger;
+        ctx.fillText('H = ' + st.canH.toFixed(2) + ' m', Math.min(w - 86, ax + 6), (hoodY + baseY) / 2);
+        ctx.fillText('H/E = ' + he.toFixed(2) + (he <= 0.701 ? ' (적합)' : ' (>0.7 위험)'), Math.min(w - 118, ax + 6), (hoodY + baseY) / 2 + 16);
+      }
+
+      let lastTime = performance.now();
+      function frame(now) {
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        lastW = w;
+        lastH = h;
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        if (st.tab === 'slot') {
+          drawSlotScene(ctx, w, h);
+          const sx = w * 0.28;
+          const sy = h * 0.56;
+          flow.step(
+            dt,
+            function (px, py) {
+              const dx = sx - px;
+              const dy = sy - py;
+              const dist = Math.max(12, Math.hypot(dx, dy));
+              const spd = Math.min(210, (130 + st.slotVc * 60) * 90 / (dist + 22));
+              return { vx: (dx / dist) * spd, vy: (dy / dist) * spd };
+            },
+            function () { return spawnParticle(w, h); },
+            function (p) {
+              const frac = C_MODES[st.cKey].frac;
+              const blockedFloor = frac <= 0.50 && p.y > sy + 4;
+              const blockedBack = frac <= 0.25 && p.x < sx - 4;
+              return Math.hypot(p.x - sx, p.y - sy) < 16 || blockedFloor || blockedBack || p.age > 3.5;
+            }
+          );
+          flow.draw(ctx, function () {
+            return (st.litTerm === 'vc') ? P.accent : P.navyMid;
+          });
+        } else {
+          drawCanopyScene(ctx, w, h);
+          const cx = w * 0.50;
+          const baseY = h * 0.82;
+          const scale = Math.min(w * 0.24, 92);
+          const hPx = Math.min(h * 0.56, st.canH * scale);
+          const hoodY = baseY - hPx;
+          flow.step(
+            dt,
+            function (px, py, p) {
+              const upSpd = 65 + st.canV * 70;
+              const lateral = p.spread * (0.4 * upSpd);
+              return { vx: lateral, vy: -upSpd };
+            },
+            function () { return spawnParticle(w, h); },
+            function (p) { return p.y < hoodY + 4 || p.age > 3.2; }
+          );
+          flow.draw(ctx, function () { return P.accent; });
+        }
+
+        requestAnimationFrame(frame);
+      }
+
+      tabSlot.addEventListener('click', function () {
+        st.tab = 'slot';
+        flow.init(function () { return spawnParticle(lastW, lastH); });
+        updateUI();
+      });
+      tabCanopy.addEventListener('click', function () {
+        st.tab = 'canopy';
+        flow.init(function () { return spawnParticle(lastW, lastH); });
+        updateUI();
+      });
+
+      Object.keys(cBtns).forEach(function (k) {
+        cBtns[k].addEventListener('click', function () {
+          st.cKey = k;
+          st.cVal = C_MODES[k].c;
+          flow.init(function () { return spawnParticle(lastW, lastH); });
+          updateUI();
+        });
+      });
+
+      document.getElementById('sl-l').addEventListener('input', function (e) {
+        st.slotL = parseFloat(e.target.value);
+        updateUI();
+      });
+      document.getElementById('sl-x').addEventListener('input', function (e) {
+        st.slotX = parseFloat(e.target.value);
+        updateUI();
+      });
+      document.getElementById('sl-vc').addEventListener('input', function (e) {
+        st.slotVc = parseFloat(e.target.value);
+        updateUI();
+      });
+      document.getElementById('sl-e').addEventListener('input', function (e) {
+        st.canE = parseFloat(e.target.value);
+        updateUI();
+      });
+      document.getElementById('sl-h').addEventListener('input', function (e) {
+        st.canH = parseFloat(e.target.value);
+        updateUI();
+      });
+      document.getElementById('sl-cv').addEventListener('input', function (e) {
+        st.canV = parseFloat(e.target.value);
+        updateUI();
+      });
+
+      document.getElementById('pre-slot2019').addEventListener('click', function () {
+        st.tab = 'slot';
+        st.cKey = 'acgih';
+        st.cVal = 3.7;
+        st.slotL = 3.0;
+        st.slotX = 2.0;
+        st.slotVc = 2.0;
+        document.getElementById('sl-l').value = '3.0';
+        document.getElementById('sl-x').value = '2.0';
+        document.getElementById('sl-vc').value = '2.0';
+        flow.init(function () { return spawnParticle(lastW, lastH); });
+        updateUI();
+      });
+      document.getElementById('pre-flange').addEventListener('click', function () {
+        st.tab = 'slot';
+        st.cKey = 'half';
+        st.cVal = 2.6;
+        flow.init(function () { return spawnParticle(lastW, lastH); });
+        updateUI();
+      });
+      document.getElementById('pre-canopy').addEventListener('click', function () {
+        st.tab = 'canopy';
+        st.canE = 1.5;
+        st.canH = 1.0;
+        st.canV = 0.75;
+        document.getElementById('sl-e').value = '1.5';
+        document.getElementById('sl-h').value = '1.0';
+        document.getElementById('sl-cv').value = '0.75';
+        flow.init(function () { return spawnParticle(lastW, lastH); });
+        updateUI();
+      });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+        if (term === 'canopy_p' || term === 'canopy_h') {
+          st.tab = 'canopy';
+          updateUI();
+        } else if (term === 'coef_c' || term === 'slot_l') {
+          st.tab = 'slot';
+          updateUI();
+        }
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

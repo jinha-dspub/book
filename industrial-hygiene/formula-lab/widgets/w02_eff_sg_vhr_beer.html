@@ -1,0 +1,664 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w02 유효비중 · VHR · Beer-Lambert · 희석배수 3탭 실험실</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span id="canvas-title">① 100칸 오염공기 유효비중 격자 (1칸 = 1% = 10,000 ppm)</span>
+        <span class="embed-badge">3-Tab Quiz Lab</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="유효비중 VHR Beer-Lambert 흡광도 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="toggle-row">
+        <button type="button" class="chip-btn accent active" id="tab-sg">① 유효비중</button>
+        <button type="button" class="chip-btn" id="tab-vhr">② VHR</button>
+        <button type="button" class="chip-btn" id="tab-beer">③ 흡광도·희석</button>
+      </div>
+
+      <!-- TAB 1: Effective SG -->
+      <div id="panel-sg">
+        <div class="kpi-grid">
+          <div class="kpi-box is-accent">
+            <div class="kpi-label">오염공기 유효비중 SG_eff</div>
+            <div class="kpi-value" id="kpi-sgeff">1.010</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">증기 부피분율 (100칸 중)</div>
+            <div class="kpi-value" id="kpi-cv">1.0% (1칸)</div>
+          </div>
+        </div>
+
+        <div class="control-group" style="margin-top:8px">
+          <div class="control-label">
+            <span>오염물질 농도 (ppm)</span>
+            <span class="control-val" id="v-sg-ppm">10,000 ppm (1.0%)</span>
+          </div>
+          <input type="range" id="sl-sg-ppm" min="1000" max="100000" step="1000" value="10000">
+        </div>
+
+        <div class="control-group">
+          <div class="control-label">
+            <span>순수 증기비중 SG (공기 = 1.0)</span>
+            <span class="control-val" id="v-sg-val">2.0 (아세톤)</span>
+          </div>
+          <input type="range" id="sl-sg-val" min="1.2" max="6.0" step="0.2" value="2.0">
+        </div>
+
+        <div class="control-group">
+          <div class="control-label"><span>기출 프리셋</span></div>
+          <div class="preset-row">
+            <button type="button" class="chip-btn" id="pre-ace">산기19: 아세톤 10,000ppm</button>
+            <button type="button" class="chip-btn" id="pre-tce">TCE (SG 4.5 · 20,000ppm)</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: VHR -->
+      <div id="panel-vhr" style="display:none">
+        <div class="kpi-grid">
+          <div class="kpi-box is-danger">
+            <div class="kpi-label">증기위험지수 VHR</div>
+            <div class="kpi-value" id="kpi-vhr">315.8</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">포화증기농도 C_sat</div>
+            <div class="kpi-value" id="kpi-csat">157,895 ppm</div>
+          </div>
+        </div>
+
+        <div class="control-group" style="margin-top:8px">
+          <div class="control-label">
+            <span>포화증기압 Pv (mmHg)</span>
+            <span class="control-val" id="v-pv">120 mmHg</span>
+          </div>
+          <input type="range" id="sl-pv" min="1" max="300" step="1" value="120">
+        </div>
+
+        <div class="control-group">
+          <div class="control-label">
+            <span>노출기준 TLV (ppm)</span>
+            <span class="control-val" id="v-tlv">500 ppm</span>
+          </div>
+          <input type="range" id="sl-tlv" min="5" max="1000" step="5" value="500">
+        </div>
+
+        <div class="control-group">
+          <div class="control-label"><span>기출 프리셋</span></div>
+          <div class="preset-row">
+            <button type="button" class="chip-btn" id="pre-hex">기사17: 헥산 (120/500)</button>
+            <button type="button" class="chip-btn" id="pre-tolv">톨루엔 (28/50)</button>
+            <button type="button" class="chip-btn" id="pre-benv">벤젠 (95/10)</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: Beer-Lambert & Dilution -->
+      <div id="panel-beer" style="display:none">
+        <div class="kpi-grid">
+          <div class="kpi-box is-accent">
+            <div class="kpi-label">흡광도 A = −log₁₀(T)</div>
+            <div class="kpi-value" id="kpi-abs">0.301</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">투과율 T (= 1 − 흡수율)</div>
+            <div class="kpi-value" id="kpi-trans">50.0%</div>
+          </div>
+        </div>
+
+        <div class="control-group" style="margin-top:8px">
+          <div class="control-label">
+            <span>빛 흡수율 (%)</span>
+            <span class="control-val" id="v-absorb">50% 흡수 (T = 0.50)</span>
+          </div>
+          <input type="range" id="sl-absorb" min="5" max="98" step="1" value="50">
+        </div>
+
+        <div class="control-group">
+          <div class="control-label">
+            <span>희석배수 DF = 최종 250 mL / 분취량</span>
+            <span class="control-val" id="v-aliquot">분취 7.5 mL → DF = 33.3배</span>
+          </div>
+          <input type="range" id="sl-aliquot" min="2.5" max="50" step="2.5" value="7.5">
+        </div>
+
+        <div class="control-group">
+          <div class="control-label"><span>기출 프리셋</span></div>
+          <div class="preset-row">
+            <button type="button" class="chip-btn" id="pre-b50">산기18: 50% 흡수 (A=0.3)</button>
+            <button type="button" class="chip-btn" id="pre-b90">기사05: 90% 흡수 (A=1.0)</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        10,000 ppm은 전체 공기의 고작 1%(100칸 중 1칸)! 나머지 99칸이 공기(비중 1.0)라 유효비중은 1.01에 불과합니다.
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        tab: 'sg', // 'sg' | 'vhr' | 'beer'
+        sgPpm: 10000,
+        sgVal: 2.0,
+        pv: 120,
+        tlv: 500,
+        absorbPct: 50,
+        aliquotMl: 7.5,
+        litTerm: null
+      };
+
+      function updateUI() {
+        document.getElementById('panel-sg').style.display = st.tab === 'sg' ? 'block' : 'none';
+        document.getElementById('panel-vhr').style.display = st.tab === 'vhr' ? 'block' : 'none';
+        document.getElementById('panel-beer').style.display = st.tab === 'beer' ? 'block' : 'none';
+
+        document.getElementById('tab-sg').classList.toggle('active', st.tab === 'sg');
+        document.getElementById('tab-vhr').classList.toggle('active', st.tab === 'vhr');
+        document.getElementById('tab-beer').classList.toggle('active', st.tab === 'beer');
+
+        const titles = {
+          sg: '① 100칸 오염공기 유효비중 격자 (1칸 = 1% = 10,000 ppm)',
+          vhr: '② 증기위험지수 VHR = 포화증기농도(Pv/760×10⁶) ÷ TLV',
+          beer: '③ Beer-Lambert 빛 감쇠 & 직선 검량선 + 희석배수 보정'
+        };
+        document.getElementById('canvas-title').textContent = titles[st.tab];
+
+        // Tab 1 calc
+        const cv = st.sgPpm / 1e6;
+        const sgEff = (1 - cv) * 1.0 + cv * st.sgVal;
+        document.getElementById('v-sg-ppm').textContent = st.sgPpm.toLocaleString() + ' ppm (' + (cv * 100).toFixed(1) + '%)';
+        document.getElementById('v-sg-val').textContent = st.sgVal.toFixed(1);
+        document.getElementById('kpi-sgeff').textContent = sgEff.toFixed(3);
+        document.getElementById('kpi-cv').textContent = (cv * 100).toFixed(1) + '% (' + (cv * 100).toFixed(1) + '칸)';
+
+        // Tab 2 calc
+        const csat = (st.pv / 760) * 1e6;
+        const vhr = csat / st.tlv;
+        document.getElementById('v-pv').textContent = st.pv + ' mmHg';
+        document.getElementById('v-tlv').textContent = st.tlv + ' ppm';
+        document.getElementById('kpi-vhr').textContent = vhr >= 100 ? vhr.toFixed(1) : vhr.toFixed(2);
+        document.getElementById('kpi-csat').textContent = Math.round(csat).toLocaleString() + ' ppm';
+
+        // Tab 3 calc
+        const trans = Math.max(0.01, 1 - st.absorbPct / 100);
+        const absA = -Math.log10(trans);
+        const df = 250 / st.aliquotMl;
+        const leadAir = (9.8 * 0.1 * df) / 99;
+        document.getElementById('v-absorb').textContent = st.absorbPct + '% 흡수 (T = ' + trans.toFixed(2) + ')';
+        document.getElementById('v-aliquot').textContent = '분취 ' + st.aliquotMl.toFixed(1) + ' mL → DF = ' + df.toFixed(1) + '배';
+        document.getElementById('kpi-abs').textContent = absA.toFixed(3);
+        document.getElementById('kpi-trans').textContent = (trans * 100).toFixed(1) + '%';
+
+        const note = document.getElementById('insight-note');
+        if (st.tab === 'sg') {
+          note.textContent =
+            '유효비중 = ' + (1 - cv).toFixed(3) + '×1.0 + ' + cv.toFixed(3) + '×' + st.sgVal.toFixed(1) + ' = ' + sgEff.toFixed(3) + '. 순수 증기비중(' + st.sgVal.toFixed(1) + ')과 달리 혼합공기는 1.0 근처라 바닥에 깔리지 않습니다!';
+        } else if (st.tab === 'vhr') {
+          note.textContent =
+            '포화농도 (' + st.pv + '/760)×10⁶ = ' + Math.round(csat).toLocaleString() + ' ppm을 TLV(' + st.tlv + ' ppm)로 나누면 VHR = ' + vhr.toFixed(1) + '! VHR이 클수록 증발 노출 위험이 높습니다.';
+        } else {
+          note.textContent =
+            st.absorbPct + '% 흡수 → 투과율 T=' + trans.toFixed(2) + ' → A=−log₁₀(' + trans.toFixed(2) + ')=' + absA.toFixed(3) + '. 납 희석예제(9.80 mg/L×0.1L×' + df.toFixed(1) + '÷99 m³) = ' + leadAir.toFixed(2) + ' mg/m³.';
+        }
+      }
+
+      function drawSG(ctx, w, h) {
+        const pad = 18;
+        const cv = st.sgPpm / 1e6;
+        const pct = cv * 100; // cells out of 100
+        const sgEff = (1 - cv) * 1.0 + cv * st.sgVal;
+
+        const gridSide = Math.min(h - 90, w * 0.56, 250);
+        const gx = pad + 12;
+        const gy = pad + 26;
+        const cell = gridSide / 10;
+
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText('10×10 공기 부피 격자 (1칸 = 1% = 10,000 ppm)', gx, gy - 8);
+
+        for (let r = 0; r < 10; r++) {
+          for (let c = 0; c < 10; c++) {
+            const idx = r * 10 + c;
+            const cx = gx + c * cell;
+            const cy = gy + r * cell;
+            const fillFrac = Math.max(0, Math.min(1, pct - idx));
+
+            ctx.fillStyle = P.tint;
+            ctx.fillRect(cx + 1, cy + 1, cell - 2, cell - 2);
+            if (fillFrac > 0) {
+              ctx.fillStyle = st.litTerm === 'effsg' ? P.accent : P.danger;
+              ctx.fillRect(cx + 1, cy + 1, (cell - 2) * fillFrac, cell - 2);
+            }
+            ctx.strokeStyle = P.grid;
+            ctx.lineWidth = 1;
+            ctx.strokeRect(cx + 1, cy + 1, cell - 2, cell - 2);
+          }
+        }
+
+        // Right side: Gravity density scale comparing Air (1.0), Effective SG, and Pure Vapor SG
+        const rx = gx + gridSide + 24;
+        const rw = Math.max(130, w - rx - pad);
+        ctx.fillStyle = st.litTerm === 'effsg' ? P.accentSoft : P.surface;
+        ctx.strokeStyle = st.litTerm === 'effsg' ? P.accent : P.grid;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(rx, gy, rw, gridSide, 10);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText('비중 비교 (공기 = 1.0)', rx + 12, gy + 22);
+
+        const bars = [
+          { lbl: '깨끗한 공기', v: 1.0, col: P.navy4 },
+          { lbl: '혼합공기 SG_eff', v: sgEff, col: P.ok },
+          { lbl: '순수 증기 SG', v: st.sgVal, col: P.danger }
+        ];
+        const maxSG = 6.0;
+        bars.forEach(function (b, i) {
+          const by = gy + 44 + i * 58;
+          ctx.fillStyle = P.ink;
+          ctx.font = 'bold 11px NanumGothic, sans-serif';
+          ctx.fillText(b.lbl + ' : ' + b.v.toFixed(3), rx + 12, by);
+
+          ctx.fillStyle = P.tint;
+          ctx.fillRect(rx + 12, by + 8, rw - 24, 18);
+          ctx.fillStyle = b.col;
+          ctx.fillRect(rx + 12, by + 8, (rw - 24) * Math.min(1, b.v / maxSG), 18);
+          ctx.strokeStyle = P.grid;
+          ctx.strokeRect(rx + 12, by + 8, rw - 24, 18);
+        });
+
+        // Bottom callout
+        const botY = gy + gridSide + 14;
+        ctx.fillStyle = P.tint;
+        ctx.strokeStyle = P.navy5;
+        ctx.beginPath();
+        ctx.roundRect(pad, botY, w - pad * 2, 34, 8);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText(
+          'SG_eff = (1 − ' + cv.toFixed(3) + ')×1.0 + ' + cv.toFixed(3) + '×' + st.sgVal.toFixed(1) + ' = ' + sgEff.toFixed(3) + '  (공기 대비 +' + ((sgEff - 1) * 100).toFixed(1) + '%)',
+          pad + 12,
+          botY + 21
+        );
+      }
+
+      function drawVHR(ctx, w, h, now) {
+        const pad = 18;
+        const csat = (st.pv / 760) * 1e6;
+        const vhr = csat / st.tlv;
+
+        // Left: Evaporating solvent beaker
+        const bkX = pad + 16;
+        const bkY = pad + 38;
+        const bkW = 110;
+        const bkH = h - pad * 2 - 86;
+
+        ctx.fillStyle = P.surface;
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(bkX, bkY, bkW, bkH, 8);
+        ctx.fill();
+        ctx.stroke();
+
+        // Liquid at bottom
+        const liqH = bkH * 0.36;
+        ctx.fillStyle = 'rgba(43, 106, 143, 0.30)';
+        ctx.fillRect(bkX + 2, bkY + bkH - liqH, bkW - 4, liqH - 2);
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('유기용제 액면', bkX + bkW / 2, bkY + bkH - liqH / 2 + 4);
+        ctx.fillText('Pv = ' + st.pv + ' mmHg', bkX + bkW / 2, bkY - 10);
+        ctx.textAlign = 'left';
+
+        // Rising vapor arrows animated proportional to Pv
+        const vCount = Math.max(3, Math.round(st.pv / 35));
+        for (let i = 0; i < vCount; i++) {
+          const phase = ((now * 0.0007 + i / vCount) % 1);
+          const vx = bkX + 18 + ((i * 23) % (bkW - 36));
+          const vy = bkY + bkH - liqH - phase * (bkH - liqH - 14);
+          ctx.beginPath();
+          ctx.arc(vx, vy, 3.2, 0, Math.PI * 2);
+          ctx.fillStyle = P.accent;
+          ctx.globalAlpha = 1 - phase * 0.7;
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        // Right: Log10 comparison bar of C_sat vs TLV & VHR badge
+        const rx = bkX + bkW + 22;
+        const rw = w - rx - pad;
+        ctx.fillStyle = st.litTerm === 'vhr' ? P.accentSoft : P.surface;
+        ctx.strokeStyle = st.litTerm === 'vhr' ? P.accent : P.grid;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(rx, bkY, rw, bkH, 10);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText('포화증기농도 vs 노출기준 (로그 스케일)', rx + 12, bkY + 22);
+
+        const maxLog = 6.0; // 10^6 ppm = 1,000,000 ppm
+        const csatLog = Math.max(0, Math.log10(Math.max(1, csat)));
+        const tlvLog = Math.max(0, Math.log10(Math.max(1, st.tlv)));
+
+        const bW = rw - 24;
+        // C_sat bar
+        ctx.fillStyle = P.ink;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillText('포화증기농도 C_sat = ' + Math.round(csat).toLocaleString() + ' ppm', rx + 12, bkY + 50);
+        ctx.fillStyle = P.tint;
+        ctx.fillRect(rx + 12, bkY + 58, bW, 20);
+        ctx.fillStyle = P.accent;
+        ctx.fillRect(rx + 12, bkY + 58, bW * Math.min(1, csatLog / maxLog), 20);
+
+        // TLV bar
+        ctx.fillStyle = P.ink;
+        ctx.fillText('허용기준 TLV = ' + st.tlv + ' ppm', rx + 12, bkY + 104);
+        ctx.fillStyle = P.tint;
+        ctx.fillRect(rx + 12, bkY + 112, bW, 20);
+        ctx.fillStyle = P.navyMid;
+        ctx.fillRect(rx + 12, bkY + 112, bW * Math.min(1, tlvLog / maxLog), 20);
+
+        // VHR big ratio badge
+        const vhrY = bkY + 152;
+        if (vhrY + 46 < bkY + bkH) {
+          ctx.fillStyle = vhr > 100 ? 'rgba(180,84,78,0.14)' : P.tint;
+          ctx.strokeStyle = vhr > 100 ? P.danger : P.navyMid;
+          ctx.beginPath();
+          ctx.roundRect(rx + 12, vhrY, bW, 46, 8);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = vhr > 100 ? P.danger : P.navy;
+          ctx.font = 'bold 15px NanumGothic, sans-serif';
+          ctx.fillText('VHR = C_sat / TLV = ' + vhr.toFixed(1) + '배', rx + 22, vhrY + 28);
+        }
+
+        // Bottom strip
+        const botY = bkY + bkH + 12;
+        ctx.fillStyle = P.tint;
+        ctx.strokeStyle = P.navy5;
+        ctx.beginPath();
+        ctx.roundRect(pad, botY, w - pad * 2, 34, 8);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 11.5px NanumGothic, sans-serif';
+        ctx.fillText(
+          'VHR = (' + st.pv + ' / 760 × 10⁶) ÷ ' + st.tlv + ' = ' + Math.round(csat).toLocaleString() + ' ÷ ' + st.tlv + ' = ' + vhr.toFixed(1),
+          pad + 12,
+          botY + 21
+        );
+      }
+
+      function drawBeer(ctx, w, h, now) {
+        const pad = 16;
+        const trans = Math.max(0.01, 1 - st.absorbPct / 100);
+        const absA = -Math.log10(trans);
+        const df = 250 / st.aliquotMl;
+
+        // Top: Light beam attenuation through cuvette
+        const topH = Math.min(130, h * 0.40);
+        ctx.fillStyle = st.litTerm === 'beer' ? P.accentSoft : P.surface;
+        ctx.strokeStyle = st.litTerm === 'beer' ? P.accent : P.grid;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.roundRect(pad, pad, w - pad * 2, topH, 10);
+        ctx.fill();
+        ctx.stroke();
+
+        const cy = pad + topH / 2 + 6;
+        const cuvW = 76;
+        const cuvH = topH - 36;
+        const cuvX = w * 0.42;
+        const cuvY = pad + 20;
+
+        // Light source I0
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillText('입사광 I₀ (100%)', pad + 14, cy - 16);
+
+        // Incident beam (full brightness)
+        ctx.fillStyle = 'rgba(192, 86, 33, 0.72)';
+        ctx.fillRect(pad + 14, cy - 8, cuvX - (pad + 14), 16);
+
+        // Animated light wave pulses
+        const waveShift = (now * 0.08) % 24;
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        for (let lx = pad + 18; lx < cuvX - 4; lx += 24) {
+          const px = lx + waveShift;
+          if (px < cuvX) {
+            ctx.moveTo(px, cy - 6);
+            ctx.lineTo(px, cy + 6);
+          }
+        }
+        ctx.stroke();
+
+        // Cuvette with exponential attenuation gradient
+        const grad = ctx.createLinearGradient(cuvX, 0, cuvX + cuvW, 0);
+        grad.addColorStop(0, 'rgba(43, 106, 143, ' + (0.15 + 0.65 * (st.absorbPct / 100)).toFixed(2) + ')');
+        grad.addColorStop(1, 'rgba(43, 106, 143, ' + (0.25 + 0.65 * (st.absorbPct / 100)).toFixed(2) + ')');
+        ctx.fillStyle = grad;
+        ctx.fillRect(cuvX, cuvY, cuvW, cuvH);
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(cuvX, cuvY, cuvW, cuvH);
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillText('시료 셀', cuvX + cuvW / 2, cuvY + 16);
+        ctx.fillText('흡수 ' + st.absorbPct + '%', cuvX + cuvW / 2, cuvY + cuvH - 8);
+        ctx.textAlign = 'left';
+
+        // Transmitted beam I (opacity & thickness scaled by T)
+        const outW = w - pad - 14 - (cuvX + cuvW);
+        const outH = Math.max(3, 16 * trans);
+        ctx.fillStyle = 'rgba(192, 86, 33, ' + Math.max(0.15, trans * 0.85).toFixed(2) + ')';
+        ctx.fillRect(cuvX + cuvW, cy - outH / 2, outW, outH);
+
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillText('투과광 I (' + (trans * 100).toFixed(0) + '%)', cuvX + cuvW + 12, cy - 16);
+        ctx.fillStyle = P.accent;
+        ctx.font = 'bold 13px NanumGothic, sans-serif';
+        ctx.fillText('A = ' + absA.toFixed(3), cuvX + cuvW + 12, cy + 28);
+
+        // Bottom Left: Linear Calibration Curve (A vs c)
+        const botY = pad + topH + 12;
+        const botH = h - botY - pad;
+        const leftW = (w - pad * 2 - 12) * 0.54;
+
+        ctx.fillStyle = P.surface;
+        ctx.strokeStyle = P.grid;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(pad, botY, leftW, botH, 8);
+        ctx.fill();
+        ctx.stroke();
+
+        const px0 = pad + 34;
+        const py0 = botY + botH - 24;
+        const pw = leftW - 48;
+        const ph = botH - 44;
+
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(px0, botY + 16);
+        ctx.lineTo(px0, py0);
+        ctx.lineTo(px0 + pw, py0);
+        ctx.stroke();
+
+        // Straight Beer-Lambert line A = eps * b * c (up to A = 2.0)
+        ctx.strokeStyle = P.navyMid;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(px0, py0);
+        ctx.lineTo(px0 + pw, py0 - ph);
+        ctx.stroke();
+
+        // Current point on calibration curve
+        const fracA = Math.min(1, absA / 2.0);
+        const dotX = px0 + pw * fracA;
+        const dotY = py0 - ph * fracA;
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = P.accent;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(px0, dotY);
+        ctx.lineTo(dotX, dotY);
+        ctx.lineTo(dotX, py0);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.beginPath();
+        ctx.arc(dotX, dotY, 5, 0, Math.PI * 2);
+        ctx.fillStyle = P.accent;
+        ctx.fill();
+
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillText('직선 검량선 (A = εbc)', px0 + 6, botY + 18);
+        ctx.fillStyle = P.muted;
+        ctx.font = '10px NanumGothic, sans-serif';
+        ctx.fillText('농도 c →', px0 + pw - 42, py0 + 14);
+        ctx.fillText('A', px0 - 14, botY + 24);
+
+        // Bottom Right: Extraction & Dilution Factor Box
+        const rx = pad + leftW + 12;
+        const rw = w - rx - pad;
+        const dilLit = st.litTerm === 'dil';
+        ctx.fillStyle = dilLit ? P.accentSoft : P.tint;
+        ctx.strokeStyle = dilLit ? P.accent : P.navy5;
+        ctx.lineWidth = dilLit ? 2 : 1.2;
+        ctx.beginPath();
+        ctx.roundRect(rx, botY, rw, botH, 8);
+        ctx.fill();
+        ctx.stroke();
+
+        const leadAir = (9.8 * 0.1 * df) / 99;
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 11.5px NanumGothic, sans-serif';
+        ctx.fillText('추출 · 희석배수 보정', rx + 10, botY + 20);
+        ctx.fillStyle = P.ink;
+        ctx.font = '11px NanumGothic, sans-serif';
+        ctx.fillText('추출 100 mL (0.1 L)', rx + 10, botY + 42);
+        ctx.fillText('분취 ' + st.aliquotMl.toFixed(1) + ' → 250 mL', rx + 10, botY + 60);
+        ctx.fillStyle = P.accent;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText('희석배수 DF = ' + df.toFixed(1) + '배', rx + 10, botY + 84);
+        ctx.fillStyle = P.ok;
+        ctx.fillText('공기농도 = ' + leadAir.toFixed(2) + ' mg/m³', rx + 10, botY + 106);
+      }
+
+      function frame(now) {
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        if (st.tab === 'sg') drawSG(ctx, w, h);
+        else if (st.tab === 'vhr') drawVHR(ctx, w, h, now);
+        else drawBeer(ctx, w, h, now);
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('tab-sg').addEventListener('click', function () { st.tab = 'sg'; updateUI(); });
+      document.getElementById('tab-vhr').addEventListener('click', function () { st.tab = 'vhr'; updateUI(); });
+      document.getElementById('tab-beer').addEventListener('click', function () { st.tab = 'beer'; updateUI(); });
+
+      document.getElementById('sl-sg-ppm').addEventListener('input', function (e) { st.sgPpm = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-sg-val').addEventListener('input', function (e) { st.sgVal = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-pv').addEventListener('input', function (e) { st.pv = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-tlv').addEventListener('input', function (e) { st.tlv = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-absorb').addEventListener('input', function (e) { st.absorbPct = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-aliquot').addEventListener('input', function (e) { st.aliquotMl = parseFloat(e.target.value); updateUI(); });
+
+      document.getElementById('pre-ace').addEventListener('click', function () {
+        st.sgPpm = 10000; st.sgVal = 2.0;
+        document.getElementById('sl-sg-ppm').value = '10000';
+        document.getElementById('sl-sg-val').value = '2.0';
+        updateUI();
+      });
+      document.getElementById('pre-tce').addEventListener('click', function () {
+        st.sgPpm = 20000; st.sgVal = 4.5;
+        document.getElementById('sl-sg-ppm').value = '20000';
+        document.getElementById('sl-sg-val').value = '4.5';
+        updateUI();
+      });
+      document.getElementById('pre-hex').addEventListener('click', function () {
+        st.pv = 120; st.tlv = 500;
+        document.getElementById('sl-pv').value = '120';
+        document.getElementById('sl-tlv').value = '500';
+        updateUI();
+      });
+      document.getElementById('pre-tolv').addEventListener('click', function () {
+        st.pv = 28; st.tlv = 50;
+        document.getElementById('sl-pv').value = '28';
+        document.getElementById('sl-tlv').value = '50';
+        updateUI();
+      });
+      document.getElementById('pre-benv').addEventListener('click', function () {
+        st.pv = 95; st.tlv = 10;
+        document.getElementById('sl-pv').value = '95';
+        document.getElementById('sl-tlv').value = '10';
+        updateUI();
+      });
+      document.getElementById('pre-b50').addEventListener('click', function () {
+        st.absorbPct = 50; st.aliquotMl = 7.5;
+        document.getElementById('sl-absorb').value = '50';
+        document.getElementById('sl-aliquot').value = '7.5';
+        updateUI();
+      });
+      document.getElementById('pre-b90').addEventListener('click', function () {
+        st.absorbPct = 90; st.aliquotMl = 15;
+        document.getElementById('sl-absorb').value = '90';
+        document.getElementById('sl-aliquot').value = '15';
+        updateUI();
+      });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+        if (term === 'effsg') { st.tab = 'sg'; updateUI(); }
+        else if (term === 'vhr') { st.tab = 'vhr'; updateUI(); }
+        else if (term === 'beer' || term === 'dil') { st.tab = 'beer'; updateUI(); }
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

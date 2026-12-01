@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w02 활성탄관 파과 판정 & 공시료·탈착효율 보정 실험실</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span>표준 활성탄관 (앞층 100 mg → 뒷층 50 mg) 파과 진행 &amp; 공시료·DE 보정</span>
+        <span class="embed-badge">Sorbent Breakthrough Lab</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="활성탄관 앞층 뒷층 파과 및 탈착효율 보정 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="kpi-grid">
+        <div class="kpi-box is-ok" id="box-bt">
+          <div class="kpi-label">파과율 (Wb / Wf)</div>
+          <div class="kpi-value" id="kpi-bt">4.17% (안전)</div>
+        </div>
+        <div class="kpi-box is-accent">
+          <div class="kpi-label">보정 질량 [(W−B)/DE]</div>
+          <div class="kpi-value" id="kpi-wcorr">5.26 mg</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">질량농도 (mg/m³)</div>
+          <div class="kpi-value" id="kpi-mgm3">526.3</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">벤젠 환산 (25℃, MW 78)</div>
+          <div class="kpi-value" id="kpi-ppm">165.0 ppm</div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>앞층 분석량 Wf (입구 100 mg층)</span>
+          <span class="control-val" id="v-wf">4.80 mg</span>
+        </div>
+        <input type="range" id="sl-wf" min="0.5" max="10" step="0.1" value="4.8">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>뒷층 분석량 Wb (출구 50 mg층)</span>
+          <span class="control-val" id="v-wb">0.20 mg</span>
+        </div>
+        <input type="range" id="sl-wb" min="0" max="2.5" step="0.05" value="0.2">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>공시료(Blank) B · 탈착효율 DE</span>
+          <span class="control-val" id="v-bde">B=0.00 mg · DE=95%</span>
+        </div>
+        <input type="range" id="sl-blank" min="0" max="1.0" step="0.05" value="0">
+        <input type="range" id="sl-de" min="60" max="100" step="1" value="95">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>채취 공기량 V</span>
+          <span class="control-val" id="v-vol">10 L (0.010 m³)</span>
+        </div>
+        <input type="range" id="sl-vol" min="2" max="30" step="1" value="10">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>파과 &amp; 기출 프리셋</span></div>
+        <div class="preset-row">
+          <button type="button" class="chip-btn accent" id="pre-exam">기출 벤젠 (4.2% 안전)</button>
+          <button type="button" class="chip-btn" id="pre-edge">파과 경계 (10.0%)</button>
+          <button type="button" class="chip-btn" id="pre-over">심각 파과 (22%)</button>
+          <button type="button" class="chip-btn" id="pre-lowde">저탈착 (DE 75%)</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        파과율 Wb/Wf = 4.17% (&lt;10% 안전)! 분석량 5.00 mg을 탈착효율 0.95로 '나누면' 실제 흡착량 5.26 mg이 복원됩니다.
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        wf: 4.8,
+        wb: 0.2,
+        blank: 0.0,
+        de: 95,
+        volL: 10,
+        litTerm: null
+      };
+
+      const spBt = new window.IHPhysics.SpringValue(4.17, 75, 11);
+
+      // Vapor particles flowing through charcoal tube
+      const particles = [];
+      for (let i = 0; i < 48; i++) {
+        particles.push({
+          t: Math.random(),
+          yOff: (Math.random() - 0.5) * 0.72,
+          speed: 0.18 + Math.random() * 0.16,
+          seed: Math.random()
+        });
+      }
+
+      function compute() {
+        const btPct = st.wf > 0 ? (st.wb / st.wf) * 100 : 0;
+        const isBreakthrough = btPct >= 10.0;
+        const rawSum = st.wf + st.wb;
+        const netMass = Math.max(0, rawSum - st.blank);
+        const deFrac = st.de / 100;
+        const corrMass = netMass / deFrac;
+        const volM3 = st.volL / 1000;
+        const mgm3 = corrMass / volM3;
+        const ppm = mgm3 * (24.45 / 78);
+        return { btPct, isBreakthrough, rawSum, netMass, deFrac, corrMass, volM3, mgm3, ppm };
+      }
+
+      function updateUI() {
+        const m = compute();
+        spBt.setTarget(m.btPct);
+
+        document.getElementById('v-wf').textContent = st.wf.toFixed(2) + ' mg';
+        document.getElementById('v-wb').textContent = st.wb.toFixed(2) + ' mg';
+        document.getElementById('v-bde').textContent = 'B=' + st.blank.toFixed(2) + ' mg · DE=' + st.de + '%';
+        document.getElementById('v-vol').textContent = st.volL + ' L (' + m.volM3.toFixed(3) + ' m³)';
+
+        document.getElementById('kpi-bt').textContent =
+          m.btPct.toFixed(1) + '% ' + (m.isBreakthrough ? '(파과!)' : '(안전)');
+        const btBox = document.getElementById('box-bt');
+        btBox.classList.remove('is-ok', 'is-danger');
+        btBox.classList.add(m.isBreakthrough ? 'is-danger' : 'is-ok');
+
+        document.getElementById('kpi-wcorr').textContent = m.corrMass.toFixed(2) + ' mg';
+        document.getElementById('kpi-mgm3').textContent = m.mgm3.toFixed(1);
+        document.getElementById('kpi-ppm').textContent = m.ppm.toFixed(1) + ' ppm';
+
+        const note = document.getElementById('insight-note');
+        if (m.isBreakthrough) {
+          note.textContent =
+            '경보! 뒷층/앞층 = ' + m.btPct.toFixed(1) + '% ≥ 10% → 파과(Breakthrough) 발생! 시료가 펌프 쪽으로 새어 나갔을 가능성이 높아 재측정이 필요합니다.';
+        } else {
+          note.textContent =
+            '파과율 ' + m.btPct.toFixed(1) + '% (<10% 정상). (앞+뒤 ' + m.rawSum.toFixed(2) + ' − 공시료 ' + st.blank.toFixed(2) + ') ÷ DE(' + m.deFrac.toFixed(2) + ') = ' + m.corrMass.toFixed(2) + ' mg (DE는 반드시 나누기!).';
+        }
+      }
+
+      let lastTime = performance.now();
+      function frame(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        const m = compute();
+        const animBt = Math.max(0, spBt.step(dt));
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        const pad = 16;
+        const tubeX = pad + 44;
+        const tubeW = w - pad * 2 - 88;
+        const tubeY = pad + 30;
+        const tubeH = 92;
+
+        // Airflow direction header
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText('유입 공기 →', pad, tubeY + tubeH / 2 + 4);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = m.isBreakthrough ? P.danger : P.navyMid;
+        ctx.fillText(m.isBreakthrough ? '누출! →' : '→ 펌프', w - pad, tubeY + tubeH / 2 + 4);
+        ctx.textAlign = 'left';
+
+        // Glass tube outer shell
+        ctx.fillStyle = P.surface;
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(tubeX, tubeY, tubeW, tubeH, 12);
+        ctx.fill();
+        ctx.stroke();
+
+        // Tube segments: glass wool | Front 100mg (50%) | foam | Back 50mg (25%) | foam
+        const segGW = tubeW * 0.07;
+        const segF = tubeW * 0.48;
+        const segMid = tubeW * 0.09;
+        const segB = tubeW * 0.27;
+        const xF = tubeX + segGW;
+        const xMid = xF + segF;
+        const xB = xMid + segMid;
+        const xEnd = xB + segB;
+
+        // Glass wool & foam plugs
+        ctx.fillStyle = '#E6EDF2';
+        ctx.fillRect(tubeX + 4, tubeY + 4, segGW - 4, tubeH - 8);
+        ctx.fillRect(xMid, tubeY + 4, segMid, tubeH - 8);
+        ctx.fillRect(xEnd, tubeY + 4, tubeX + tubeW - xEnd - 4, tubeH - 8);
+
+        // Front bed (100 mg) base charcoal + saturation front
+        ctx.fillStyle = '#2B3A46';
+        ctx.fillRect(xF, tubeY + 4, segF, tubeH - 8);
+        const frontFill = Math.min(1, st.wf / 6.0);
+        ctx.fillStyle = 'rgba(192, 86, 33, 0.52)';
+        ctx.fillRect(xF, tubeY + 4, segF * frontFill, tubeH - 8);
+
+        // Back bed (50 mg) base charcoal + breakthrough fill
+        ctx.fillStyle = '#3B4D5C';
+        ctx.fillRect(xB, tubeY + 4, segB, tubeH - 8);
+        const backFill = Math.min(1, m.btPct / 20);
+        ctx.fillStyle = m.isBreakthrough ? 'rgba(180, 84, 78, 0.78)' : 'rgba(192, 86, 33, 0.45)';
+        ctx.fillRect(xB, tubeY + 4, segB * backFill, tubeH - 8);
+
+        // Bed labels above/inside
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText('앞층 100 mg (Wf=' + st.wf.toFixed(1) + ')', xF + segF / 2, tubeY + tubeH / 2 - 4);
+        ctx.font = '11px NanumGothic, sans-serif';
+        ctx.fillText('주 포집층', xF + segF / 2, tubeY + tubeH / 2 + 14);
+
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillText('뒷층 50 mg', xB + segB / 2, tubeY + tubeH / 2 - 4);
+        ctx.fillText('Wb=' + st.wb.toFixed(2), xB + segB / 2, tubeY + tubeH / 2 + 14);
+        ctx.textAlign = 'left';
+
+        // Animated flowing molecules inside the tube
+        const leakProb = Math.min(0.95, m.btPct / 22);
+        const exitProb = m.isBreakthrough ? Math.min(0.65, (m.btPct - 9) / 25) : 0;
+        for (let i = 0; i < particles.length; i++) {
+          const pt = particles[i];
+          pt.t += pt.speed * dt;
+          let maxT = 0.52;
+          if (pt.seed < exitProb) maxT = 1.05;
+          else if (pt.seed < leakProb) maxT = 0.86;
+          if (pt.t > maxT) {
+            pt.t = 0;
+            pt.yOff = (Math.random() - 0.5) * 0.72;
+          }
+          const px = tubeX + pt.t * tubeW;
+          const py = tubeY + tubeH / 2 + pt.yOff * (tubeH - 18);
+          ctx.beginPath();
+          ctx.arc(px, py, 2.7, 0, Math.PI * 2);
+          ctx.fillStyle = pt.t > 0.62 ? (m.isBreakthrough ? '#FFB4AE' : '#F6C29F') : '#BEE3F8';
+          ctx.fill();
+        }
+
+        // Middle: Breakthrough Alarm Gauge (0% ~ 25%, red line at 10%)
+        const gY = tubeY + tubeH + 18;
+        const gH = 74;
+        const btLit = st.litTerm === 'bt';
+        ctx.fillStyle = btLit ? P.accentSoft : P.surface;
+        ctx.strokeStyle = m.isBreakthrough ? P.danger : (btLit ? P.accent : P.grid);
+        ctx.lineWidth = (m.isBreakthrough || btLit) ? 2 : 1.2;
+        ctx.beginPath();
+        ctx.roundRect(pad, gY, w - pad * 2, gH, 8);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = m.isBreakthrough ? P.danger : P.navy;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText(
+          '파과 판정 게이지: Wb / Wf = ' + m.btPct.toFixed(1) + '% ' + (m.isBreakthrough ? '≥ 10% [파과 경보 — 시료 무효/재측정!]' : '< 10% [정상 포집 — 앞+뒤 합산]'),
+          pad + 12,
+          gY + 20
+        );
+
+        const barX = pad + 12;
+        const barW = w - pad * 2 - 24;
+        const barY = gY + 32;
+        const barH = 20;
+        const maxPct = 25;
+
+        ctx.fillStyle = P.tint;
+        ctx.fillRect(barX, barY, barW, barH);
+        ctx.fillStyle = m.isBreakthrough ? P.danger : P.ok;
+        ctx.fillRect(barX, barY, barW * Math.min(1, animBt / maxPct), barH);
+        ctx.strokeStyle = P.grid;
+        ctx.strokeRect(barX, barY, barW, barH);
+
+        // 10% alarm threshold line
+        const x10 = barX + barW * (10 / maxPct);
+        ctx.strokeStyle = P.danger;
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(x10, barY - 4);
+        ctx.lineTo(x10, barY + barH + 5);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = P.danger;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillText('10% 파과 기준', x10 - 30, barY + barH + 16);
+
+        // Bottom: 3-step Mass Correction Bar (Raw -> Blank Subtract -> Divide by DE)
+        const cY = gY + gH + 12;
+        const cH = Math.max(82, h - cY - pad);
+        const deLit = st.litTerm === 'de' || st.litTerm === 'blank' || st.litTerm === 'rec';
+        ctx.fillStyle = deLit ? P.accentSoft : P.surface;
+        ctx.strokeStyle = deLit ? P.accent : P.grid;
+        ctx.lineWidth = deLit ? 2 : 1.2;
+        ctx.beginPath();
+        ctx.roundRect(pad, cY, w - pad * 2, cH, 8);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText('질량 보정 단계 (공시료는 빼고, 탈착효율 DE는 나눈다!)', pad + 12, cY + 19);
+
+        const maxM = Math.max(6, m.corrMass * 1.15);
+        const steps = [
+          { lbl: '① 분석 합계 (Wf+Wb)', val: m.rawSum, col: P.navy4 },
+          { lbl: '② 공시료 차감 (−B)', val: m.netMass, col: P.navyMid },
+          { lbl: '③ DE 나누기 (÷' + m.deFrac.toFixed(2) + ')', val: m.corrMass, col: P.accent }
+        ];
+        const rowStartY = cY + 28;
+        const rowGap = Math.min(20, (cH - 34) / 3);
+        steps.forEach(function (s, idx) {
+          const ry = rowStartY + idx * rowGap;
+          ctx.fillStyle = P.ink;
+          ctx.font = '11px NanumGothic, sans-serif';
+          ctx.fillText(s.lbl, pad + 12, ry + 11);
+
+          const bx = pad + 148;
+          const bw = Math.max(60, w - bx - pad - 68);
+          ctx.fillStyle = P.tint;
+          ctx.fillRect(bx, ry + 1, bw, 12);
+          ctx.fillStyle = s.col;
+          ctx.fillRect(bx, ry + 1, bw * Math.min(1, s.val / maxM), 12);
+
+          ctx.fillStyle = P.navy;
+          ctx.font = 'bold 11px NanumGothic, sans-serif';
+          ctx.textAlign = 'right';
+          ctx.fillText(s.val.toFixed(2) + ' mg', w - pad - 10, ry + 11);
+          ctx.textAlign = 'left';
+        });
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('sl-wf').addEventListener('input', function (e) { st.wf = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-wb').addEventListener('input', function (e) { st.wb = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-blank').addEventListener('input', function (e) { st.blank = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-de').addEventListener('input', function (e) { st.de = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-vol').addEventListener('input', function (e) { st.volL = parseInt(e.target.value, 10); updateUI(); });
+
+      function setPreset(wf, wb, blank, de, volL) {
+        st.wf = wf; st.wb = wb; st.blank = blank; st.de = de; st.volL = volL;
+        document.getElementById('sl-wf').value = String(wf);
+        document.getElementById('sl-wb').value = String(wb);
+        document.getElementById('sl-blank').value = String(blank);
+        document.getElementById('sl-de').value = String(de);
+        document.getElementById('sl-vol').value = String(volL);
+        updateUI();
+      }
+
+      document.getElementById('pre-exam').addEventListener('click', function () { setPreset(4.8, 0.2, 0, 95, 10); });
+      document.getElementById('pre-edge').addEventListener('click', function () { setPreset(5.0, 0.5, 0, 95, 10); });
+      document.getElementById('pre-over').addEventListener('click', function () { setPreset(5.0, 1.1, 0.1, 90, 10); });
+      document.getElementById('pre-lowde').addEventListener('click', function () { setPreset(4.5, 0.15, 0.15, 75, 10); });
+
+      window.IHPhysics.listenHighlightTerm(function (term) { st.litTerm = term; });
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

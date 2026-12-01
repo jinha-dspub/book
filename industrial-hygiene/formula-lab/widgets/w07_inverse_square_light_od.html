@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w07 2.5D 역제곱 법칙(1→4→9칸) · 조도 · 레이저 광학밀도(OD)</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span id="stage-title">2.5D 역제곱 법칙 — 거리 1r → 2r → 3r에서 1칸 → 4칸 → 9칸 확산!</span>
+        <span class="embed-badge">Canvas Optics &amp; OD Lab</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="2.5D 역제곱 빛다발 확산과 레이저 광학밀도 OD 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="toggle-row">
+        <button type="button" class="chip-btn active" id="tab-inv">① 2.5D 역제곱 (방사선·조도)</button>
+        <button type="button" class="chip-btn" id="tab-od">② 레이저 광학밀도 (OD)</button>
+      </div>
+
+      <div id="panel-inv" style="display:flex;flex-direction:column;gap:10px;">
+        <div class="kpi-grid">
+          <div class="kpi-box is-accent">
+            <div class="kpi-label">조도 E = I / d²</div>
+            <div class="kpi-value" id="kpi-lux">300 lux</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">상대 세기 (r₁/r₂)²</div>
+            <div class="kpi-value" id="kpi-rel">25.0% (1/4)</div>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="control-label"><span>광원/선원으로부터 거리 d (m)</span><span class="control-val" id="val-d">2.0 m</span></div>
+          <input type="range" id="sl-d" min="1.0" max="4.0" step="0.25" value="2.0">
+        </div>
+
+        <div class="control-group">
+          <div class="control-label"><span>광원 광도 I (cd) [방사선 I₁ = 36 mSv/h]</span><span class="control-val" id="val-i0">1,200 cd</span></div>
+          <input type="range" id="sl-i0" min="300" max="3000" step="100" value="1200">
+        </div>
+
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-r1">1 m (1칸 · 100%)</button>
+          <button type="button" class="chip-btn" id="pre-r2">2 m (4칸 · 300 lux)</button>
+          <button type="button" class="chip-btn" id="pre-r3">3 m (9칸 · 1/9배)</button>
+        </div>
+      </div>
+
+      <div id="panel-od" style="display:none;flex-direction:column;gap:10px;">
+        <div class="kpi-grid">
+          <div class="kpi-box is-ok" id="kpi-od-box">
+            <div class="kpi-label">투과율 T = 10⁻ᴼᴰ</div>
+            <div class="kpi-value" id="kpi-t">0.01%</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">감쇠 배수 (I₀ / I)</div>
+            <div class="kpi-value" id="kpi-att">10,000배</div>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="control-label"><span>레이저 보안경 광학밀도 OD</span><span class="control-val" id="val-od">OD 4.0</span></div>
+          <input type="range" id="sl-od" min="0" max="6" step="0.5" value="4">
+        </div>
+
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-od1">OD 1 (10%)</button>
+          <button type="button" class="chip-btn" id="pre-od3">OD 3 (0.1%)</button>
+          <button type="button" class="chip-btn" id="pre-od4">OD 4 (0.01%)</button>
+          <button type="button" class="chip-btn" id="pre-od6">OD 6 (10⁻⁶)</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        같은 빛다발이 1r(1칸) → 2r(4칸) → 3r(9칸)로 넓어지므로, 단위 면적당 조도와 방사선 세기는 거리의 제곱에 반비례(1/d²)합니다!
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        tab: 'inv', // 'inv' | 'od'
+        dist: 2.0,
+        cd: 1200,
+        od: 4.0,
+        litTerm: null
+      };
+
+      function updateUI() {
+        document.getElementById('tab-inv').classList.toggle('active', st.tab === 'inv');
+        document.getElementById('tab-od').classList.toggle('active', st.tab === 'od');
+        document.getElementById('panel-inv').style.display = st.tab === 'inv' ? 'flex' : 'none';
+        document.getElementById('panel-od').style.display = st.tab === 'od' ? 'flex' : 'none';
+
+        const note = document.getElementById('insight-note');
+        if (st.tab === 'inv') {
+          const lux = st.cd / (st.dist * st.dist);
+          const rel = 1 / (st.dist * st.dist);
+          const fc = lux / 10.764;
+          const rad = 36 * rel;
+
+          document.getElementById('val-d').textContent = st.dist.toFixed(2) + ' m';
+          document.getElementById('val-i0').textContent = st.cd.toLocaleString() + ' cd';
+          document.getElementById('kpi-lux').textContent = Math.round(lux).toLocaleString() + ' lux';
+          document.getElementById('kpi-rel').textContent = (rel * 100).toFixed(1) + '% (1/' + (st.dist * st.dist).toFixed(1) + ')';
+          document.getElementById('stage-title').textContent = '2.5D 역제곱 법칙 — 거리 1r → 2r → 3r에서 1칸 → 4칸 → 9칸 확산!';
+
+          const std = lux >= 750 ? '초정밀(750↑)' : (lux >= 300 ? '정밀(300↑)' : (lux >= 150 ? '보통(150↑)' : (lux >= 75 ? '기타(75↑)' : '기준 미달')));
+          note.textContent = '거리 ' + st.dist.toFixed(2) + ' m → 면적 ' + (st.dist * st.dist).toFixed(1) + '배 확산! 조도 ' + Math.round(lux) + ' lux (' + fc.toFixed(1) + ' fc · ' + std + '), 방사선 36→' + rad.toFixed(1) + ' mSv/h. 휘도비 ≤ 3:1 유지!';
+        } else {
+          const att = Math.pow(10, st.od);
+          const transPct = 100 / att;
+          document.getElementById('val-od').textContent = 'OD ' + st.od.toFixed(1);
+          document.getElementById('kpi-t').textContent = transPct >= 0.01 ? transPct.toFixed(transPct >= 1 ? 1 : 3) + '%' : ('10^−' + st.od.toFixed(1));
+          document.getElementById('kpi-att').textContent = att >= 10000 ? ('10^' + st.od.toFixed(1) + '배') : (Math.round(att).toLocaleString() + '배');
+
+          const odBox = document.getElementById('kpi-od-box');
+          odBox.classList.remove('is-ok', 'is-accent', 'is-danger');
+          if (st.od >= 3) odBox.classList.add('is-ok');
+          else if (st.od >= 1.5) odBox.classList.add('is-accent');
+          else odBox.classList.add('is-danger');
+
+          document.getElementById('stage-title').textContent = '레이저 보안경 광학밀도 OD = log₁₀(I₀ / I) — OD +1마다 1/10 감쇠!';
+          note.textContent = 'OD ' + st.od.toFixed(1) + ' 필터는 입사 레이저 세기를 1/' + Math.round(att).toLocaleString() + '배로 줄입니다. (OD 2 → OD 4는 2배가 아니라 100배 강한 차단!)';
+        }
+      }
+
+      function drawIsoSquare(ctx, cx, cy, halfSize, gridN, fillAlpha, strokeCol, lw) {
+        // 2.5D tilted parallelogram representing a vertical square panel facing left
+        const skewX = halfSize * 0.36;
+        const skewY = halfSize * 0.28;
+        const pTL = { x: cx - skewX, y: cy - halfSize - skewY };
+        const pTR = { x: cx + skewX, y: cy - halfSize + skewY };
+        const pBR = { x: cx + skewX, y: cy + halfSize + skewY };
+        const pBL = { x: cx - skewX, y: cy + halfSize - skewY };
+
+        ctx.fillStyle = 'rgba(192, 86, 33, ' + fillAlpha.toFixed(2) + ')';
+        ctx.beginPath();
+        ctx.moveTo(pTL.x, pTL.y);
+        ctx.lineTo(pTR.x, pTR.y);
+        ctx.lineTo(pBR.x, pBR.y);
+        ctx.lineTo(pBL.x, pBL.y);
+        ctx.closePath();
+        ctx.fill();
+
+        // Grid subdivisions (gridN x gridN)
+        ctx.strokeStyle = strokeCol;
+        ctx.lineWidth = 1;
+        for (let i = 1; i < gridN; i++) {
+          const f = i / gridN;
+          // Horizontal lines across panel
+          ctx.beginPath();
+          ctx.moveTo(pTL.x + (pBL.x - pTL.x) * f, pTL.y + (pBL.y - pTL.y) * f);
+          ctx.lineTo(pTR.x + (pBR.x - pTR.x) * f, pTR.y + (pBR.y - pTR.y) * f);
+          ctx.stroke();
+          // Vertical lines across panel
+          ctx.beginPath();
+          ctx.moveTo(pTL.x + (pTR.x - pTL.x) * f, pTL.y + (pTR.y - pTL.y) * f);
+          ctx.lineTo(pBL.x + (pBR.x - pBL.x) * f, pBL.y + (pBR.y - pBL.y) * f);
+          ctx.stroke();
+        }
+
+        ctx.strokeStyle = strokeCol;
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+        ctx.moveTo(pTL.x, pTL.y);
+        ctx.lineTo(pTR.x, pTR.y);
+        ctx.lineTo(pBR.x, pBR.y);
+        ctx.lineTo(pBL.x, pBL.y);
+        ctx.closePath();
+        ctx.stroke();
+
+        return { pTL, pTR, pBR, pBL };
+      }
+
+      function drawInvScene(ctx, w, h, now) {
+        const srcX = 54;
+        const srcY = h * 0.54;
+        const maxX = w - 46;
+        const span = maxX - srcX;
+        const rUnitPx = span / 4.2;
+        const baseHalf = Math.min(26, h * 0.08);
+        const pulse = (now * 0.001) % 1;
+
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('같은 광속 Φ가 거리 r에서 면적 r²으로 퍼짐 → 세기 ∝ 1 / r²', 16, 24);
+
+        // Compute outer pyramid corners at r = 3.5 for cone rays
+        const farX = srcX + 3.6 * rUnitPx;
+        const farHalf = baseHalf * 3.6;
+        const farSkewX = farHalf * 0.36;
+        const farSkewY = farHalf * 0.28;
+        const farPts = [
+          { x: farX - farSkewX, y: srcY - farHalf - farSkewY },
+          { x: farX + farSkewX, y: srcY - farHalf + farSkewY },
+          { x: farX + farSkewX, y: srcY + farHalf + farSkewY },
+          { x: farX - farSkewX, y: srcY + farHalf - farSkewY }
+        ];
+
+        // Light cone wash
+        ctx.fillStyle = 'rgba(230, 154, 40, 0.09)';
+        ctx.beginPath();
+        ctx.moveTo(srcX, srcY);
+        ctx.lineTo(farPts[0].x, farPts[0].y);
+        ctx.lineTo(farPts[1].x, farPts[1].y);
+        ctx.lineTo(farPts[2].x, farPts[2].y);
+        ctx.lineTo(farPts[3].x, farPts[3].y);
+        ctx.closePath();
+        ctx.fill();
+
+        // 4 pyramid edge rays
+        ctx.strokeStyle = 'rgba(192, 86, 33, 0.45)';
+        ctx.lineWidth = 1.4;
+        farPts.forEach(function (pt) {
+          ctx.beginPath();
+          ctx.moveTo(srcX, srcY);
+          ctx.lineTo(pt.x, pt.y);
+          ctx.stroke();
+
+          // Travelling photon pulse along edge
+          const px = srcX + (pt.x - srcX) * pulse;
+          const py = srcY + (pt.y - srcY) * pulse;
+          ctx.fillStyle = P.accent;
+          ctx.beginPath();
+          ctx.arc(px, py, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        // Reference grids at r = 1, 2, 3
+        [3, 2, 1].forEach(function (r) {
+          const cx = srcX + r * rUnitPx;
+          const hs = baseHalf * r;
+          const isClose = Math.abs(st.dist - r) < 0.15;
+          drawIsoSquare(
+            ctx,
+            cx,
+            srcY,
+            hs,
+            r,
+            Math.max(0.08, 0.55 / (r * r)),
+            isClose ? P.accent : P.navyMid,
+            isClose ? 2.4 : 1.5
+          );
+          ctx.textAlign = 'center';
+          ctx.font = 'bold 11px NanumGothic, sans-serif';
+          ctx.fillStyle = isClose ? P.accent : P.navy;
+          ctx.fillText(r + 'r (' + (r * r) + '칸)', cx, srcY + hs + hs * 0.28 + 18);
+          ctx.font = '10px NanumGothic, sans-serif';
+          ctx.fillStyle = P.muted;
+          ctx.fillText('1/' + (r * r) + ' 세기', cx, srcY + hs + hs * 0.28 + 32);
+        });
+
+        // Movable user target plane if not right on 1,2,3
+        if (Math.abs(st.dist - Math.round(st.dist)) > 0.05 || st.dist > 3.1) {
+          const cx = srcX + st.dist * rUnitPx;
+          const hs = baseHalf * st.dist;
+          drawIsoSquare(ctx, cx, srcY, hs, Math.max(1, Math.round(st.dist)), 0.14, P.danger, 2.5);
+          ctx.textAlign = 'center';
+          ctx.font = 'bold 11px NanumGothic, sans-serif';
+          ctx.fillStyle = P.danger;
+          ctx.fillText('d=' + st.dist.toFixed(1) + 'm (' + Math.round(st.cd / (st.dist * st.dist)) + ' lux)', cx, srcY - hs - hs * 0.28 - 8);
+        }
+
+        // Glowing point source bulb/isotope on the left
+        const glowR = 16 + Math.sin(now * 0.006) * 3;
+        ctx.fillStyle = 'rgba(230, 154, 40, 0.28)';
+        ctx.beginPath();
+        ctx.arc(srcX, srcY, glowR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = P.accent;
+        ctx.beginPath();
+        ctx.arc(srcX, srcY, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('점광원·선원', srcX, srcY + 32);
+        ctx.textAlign = 'left';
+      }
+
+      function drawOdScene(ctx, w, h, now) {
+        const midY = h * 0.44;
+        const srcX = 56;
+        const filterX = w * 0.48;
+        const eyeX = w - 58;
+        const pulse = (now * 0.008) % 1;
+
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('레이저 보안경 광학밀도 OD = log₁₀(I₀ / I)  →  투과율 T = 10⁻ᴼᴰ', 16, 24);
+
+        // Laser emitter box
+        ctx.fillStyle = P.navy;
+        ctx.fillRect(16, midY - 22, 46, 44);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 10px NanumGothic, sans-serif';
+        ctx.fillText('LASER', 39, midY + 4);
+
+        // Incident strong laser beam (left -> filter)
+        ctx.strokeStyle = 'rgba(180, 84, 78, 0.25)';
+        ctx.lineWidth = 18;
+        ctx.beginPath();
+        ctx.moveTo(srcX + 6, midY);
+        ctx.lineTo(filterX - 10, midY);
+        ctx.stroke();
+
+        ctx.strokeStyle = P.danger;
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(srcX + 6, midY);
+        ctx.lineTo(filterX - 10, midY);
+        ctx.stroke();
+
+        // Moving energy packets on incident beam
+        for (let k = 0; k < 4; k++) {
+          const px = srcX + 10 + ((pulse + k * 0.25) % 1) * (filterX - srcX - 22);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath();
+          ctx.arc(px, midY, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Protective goggle OD filter lens
+        const fW = 20 + st.od * 3;
+        ctx.fillStyle = 'rgba(30, 107, 82, ' + (0.25 + (st.od / 6) * 0.65).toFixed(2) + ')';
+        ctx.fillRect(filterX - fW / 2, midY - 62, fW, 124);
+        ctx.strokeStyle = P.ok;
+        ctx.lineWidth = 2.4;
+        ctx.strokeRect(filterX - fW / 2, midY - 62, fW, 124);
+
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText('OD ' + st.od.toFixed(1) + ' 필터', filterX, midY - 72);
+
+        // Transmitted laser beam (dramatically thinned with OD!)
+        const transVis = Math.max(0.08, 1 - st.od / 6.2);
+        ctx.strokeStyle = st.od >= 3 ? 'rgba(30, 107, 82, ' + (0.25 + transVis * 0.5).toFixed(2) + ')' : 'rgba(180, 84, 78, ' + (0.35 + transVis * 0.65).toFixed(2) + ')';
+        ctx.lineWidth = Math.max(1.2, 6 * transVis);
+        ctx.beginPath();
+        ctx.moveTo(filterX + fW / 2, midY);
+        ctx.lineTo(eyeX - 18, midY);
+        ctx.stroke();
+
+        // Eye icon at right
+        ctx.strokeStyle = P.navy;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(eyeX, midY, 18, 11, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = st.od >= 3 ? P.ok : P.danger;
+        ctx.beginPath();
+        ctx.arc(eyeX - 2, midY, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = st.od >= 3 ? P.ok : P.danger;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillText(st.od >= 3 ? '망막 안전' : '망막 위험!', eyeX, midY + 28);
+
+        // Bottom log-scale attenuation bar chart (OD 0 to 6)
+        const bx = 28;
+        const by = h - 90;
+        const bw = w - 56;
+        const bh = 58;
+        ctx.fillStyle = P.tint;
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = P.grid;
+        ctx.strokeRect(bx, by, bw, bh);
+
+        const steps = [0, 1, 2, 3, 4, 5, 6];
+        const colW = bw / steps.length;
+        steps.forEach(function (v, idx) {
+          const sx = bx + idx * colW + 6;
+          const isCur = Math.abs(st.od - v) < 0.3;
+          ctx.fillStyle = isCur ? P.accent : (v <= st.od ? P.ok : P.navy5);
+          const barH = 12 + (v / 6) * 26;
+          ctx.fillRect(sx, by + bh - 16 - barH, colW - 12, barH);
+          ctx.font = isCur ? 'bold 10px NanumGothic, sans-serif' : '10px NanumGothic, sans-serif';
+          ctx.fillStyle = isCur ? P.accent : P.navy;
+          ctx.fillText('OD' + v, sx + (colW - 12) / 2, by + bh - 4);
+        });
+        ctx.textAlign = 'left';
+      }
+
+      function frame(now) {
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        if (st.tab === 'inv') drawInvScene(ctx, w, h, now);
+        else drawOdScene(ctx, w, h, now);
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('tab-inv').addEventListener('click', function () { st.tab = 'inv'; updateUI(); });
+      document.getElementById('tab-od').addEventListener('click', function () { st.tab = 'od'; updateUI(); });
+      document.getElementById('sl-d').addEventListener('input', function (e) { st.dist = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-i0').addEventListener('input', function (e) { st.cd = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-od').addEventListener('input', function (e) { st.od = parseFloat(e.target.value); updateUI(); });
+
+      function setDist(d) { st.dist = d; document.getElementById('sl-d').value = String(d); updateUI(); }
+      document.getElementById('pre-r1').addEventListener('click', function () { setDist(1.0); });
+      document.getElementById('pre-r2').addEventListener('click', function () { setDist(2.0); });
+      document.getElementById('pre-r3').addEventListener('click', function () { setDist(3.0); });
+
+      function setOd(v) { st.od = v; document.getElementById('sl-od').value = String(v); updateUI(); }
+      document.getElementById('pre-od1').addEventListener('click', function () { setOd(1); });
+      document.getElementById('pre-od3').addEventListener('click', function () { setOd(3); });
+      document.getElementById('pre-od4').addEventListener('click', function () { setOd(4); });
+      document.getElementById('pre-od6').addEventListener('click', function () { setOd(6); });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+        if (term === 'od') { st.tab = 'od'; updateUI(); }
+        else if (term === 'invsq' || term === 'illum' || term === 'lumratio') { st.tab = 'inv'; updateUI(); }
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w14 작업환경측정 인원 계단함수 &amp; 허용소비량 법규 계산기</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span>개인시료 측정인원 계단함수(상한 20명) &amp; 작업장 체적 V 허용소비량</span>
+        <span class="embed-badge">Canvas Legal Calculator</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="근로자 수에 따른 시료채취 인원 계단함수 그래프와 작업장 체적별 허용소비량 막대"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="kpi-grid">
+        <div class="kpi-box is-accent">
+          <div class="kpi-label">개인시료 측정인원 N</div>
+          <div class="kpi-value" id="kpi-n">7 명</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">지역시료 측정지점</div>
+          <div class="kpi-value" id="kpi-area">3 지점</div>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-box is-ok">
+          <div class="kpi-label">1종·납 허용 (V/15)</div>
+          <div class="kpi-value" id="kpi-v1">10.0 g/h</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">2종(2V/5) · 3종(3V/2)</div>
+          <div class="kpi-value" id="kpi-v23">60 · 225 g</div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>동일작업 근로자 수 n (1~120명)</span>
+          <span class="control-val" id="val-n">33 명</span>
+        </div>
+        <input type="range" id="sl-n" min="1" max="120" step="1" value="33">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>단위작업장소 면적 A (지역시료용)</span>
+          <span class="control-val" id="val-area">65 m²</span>
+        </div>
+        <input type="range" id="sl-area" min="20" max="200" step="5" value="65">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>작업장 체적 V (150 m³ 초과 시 150 적용)</span>
+          <span class="control-val" id="val-v">150 m³</span>
+        </div>
+        <input type="range" id="sl-v" min="30" max="210" step="15" value="150">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>기출 빠른 프리셋</span></div>
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-33">n=33명 (7명)</button>
+          <button type="button" class="chip-btn" id="pre-115">100명 초과 (상한20)</button>
+          <button type="button" class="chip-btn" id="pre-150">기출 V=150 납 10g</button>
+          <button type="button" class="chip-btn" id="pre-area110">면적 110m² (5지점)</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        측정주기/최소간격: 일반 6개월(3개월) · 초과 3개월(45일) · 2회 연속 미만 1년(6개월). 정도관리 합격 기준은 75% 이상!
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        n: 33,
+        area: 65,
+        vol: 150,
+        litTerm: null
+      };
+
+      const spN = new window.IHPhysics.SpringValue(33, 95, 14);
+      const spV = new window.IHPhysics.SpringValue(150, 95, 14);
+
+      function calcPersonal(n) {
+        if (n <= 1) return 1;
+        if (n <= 10) return 2;
+        if (n > 100) return 20;
+        return Math.min(20, 2 + Math.ceil((n - 10) / 5));
+      }
+
+      function calcAreaPoints(a) {
+        if (a < 50) return 2;
+        return 2 + Math.floor((a - 50) / 30) + 1;
+      }
+
+      function compute() {
+        const N = calcPersonal(st.n);
+        const pts = calcAreaPoints(st.area);
+        const effV = Math.min(150, st.vol);
+        const c1 = effV / 15;
+        const c2 = (2 * effV) / 5;
+        const c3 = (3 * effV) / 2;
+        return { N, pts, effV, c1, c2, c3 };
+      }
+
+      function updateUI() {
+        const r = compute();
+        spN.setTarget(st.n);
+        spV.setTarget(r.effV);
+
+        document.getElementById('val-n').textContent = st.n + ' 명';
+        document.getElementById('val-area').textContent = st.area + ' m²';
+        document.getElementById('val-v').textContent =
+          st.vol > 150 ? st.vol + ' m³ (상한 150 적용)' : st.vol + ' m³';
+
+        document.getElementById('kpi-n').textContent = r.N + ' 명';
+        document.getElementById('kpi-area').textContent = r.pts + ' 지점';
+        document.getElementById('kpi-v1').textContent = r.c1.toFixed(1) + ' g/h';
+        document.getElementById('kpi-v23').textContent = r.c2.toFixed(0) + ' · ' + r.c3.toFixed(0) + ' g';
+
+        const note = document.getElementById('insight-note');
+        if (st.n > 100) {
+          note.textContent =
+            '동일작업 근로자 ' + st.n + '명 (>100명) → 개인시료 최대 상한 20명 적용! (10명이 아닌 20명이 정답). 정도관리 적합 기준 75% 이상.';
+        } else if (st.vol > 150) {
+          note.textContent =
+            '작업장 체적 ' + st.vol + ' m³는 법정 상한 150 m³로 제한 계산 → 1종·납 10 g/h, 2종 60 g/h, 3종 225 g/h.';
+        } else {
+          note.textContent =
+            '개인시료: n=' + st.n + '명 → ' + r.N + '명 / 지역시료: ' + st.area + 'm² → ' + r.pts + '지점. 주기(간격): 6개월(3개월)·초과 3개월(45일)·1년(6개월).';
+        }
+      }
+
+      let lastTime = performance.now();
+      function frame(now) {
+        const dt = (now - lastTime) / 1000;
+        lastTime = now;
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        const animN = Math.max(1, Math.min(120, spN.step(dt)));
+        const animV = Math.max(30, Math.min(150, spV.step(dt)));
+        const r = compute();
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        const padL = 46;
+        const padR = 22;
+        const plotW = Math.max(180, w - padL - padR);
+
+        // === TOP 52%: Personal Sampling Step Function (n = 1..120) ===
+        const topY = 26;
+        const topH = Math.max(120, Math.round(h * 0.44));
+        const topBot = topY + topH;
+
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = st.litTerm === 'headcount' ? P.accent : P.navy;
+        ctx.fillText('① 개인시료 측정인원 계단함수: N = 2 + ⌈(n−10)/5⌉ (최대 20명)', padL, 17);
+
+        ctx.fillStyle = P.surface;
+        ctx.fillRect(padL, topY, plotW, topH);
+        ctx.strokeStyle = P.grid;
+        ctx.strokeRect(padL, topY, plotW, topH);
+
+        function mapX(nv) { return padL + (nv / 120) * plotW; }
+        function mapY(cnt) { return topBot - (cnt / 22) * topH; }
+
+        // Horizontal grid & 20-person cap line
+        [0, 5, 10, 15, 20].forEach(function (cnt) {
+          const y = mapY(cnt);
+          ctx.beginPath();
+          ctx.moveTo(padL, y);
+          ctx.lineTo(padL + plotW, y);
+          ctx.strokeStyle = cnt === 20 ? P.accent : P.grid;
+          ctx.setLineDash(cnt === 20 ? [5, 4] : []);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = cnt === 20 ? P.accent : P.muted;
+          ctx.font = cnt === 20 ? 'bold 10px NanumGothic, sans-serif' : '10px NanumGothic, sans-serif';
+          ctx.textAlign = 'right';
+          ctx.fillText(cnt + '명', padL - 6, y + 3);
+        });
+
+        // X ticks (10, 30, 50, 70, 100, 120)
+        ctx.textAlign = 'center';
+        [10, 30, 50, 70, 100, 120].forEach(function (nv) {
+          const x = mapX(nv);
+          ctx.strokeStyle = (nv === 10 || nv === 100) ? 'rgba(43,106,143,0.4)' : P.grid;
+          ctx.beginPath();
+          ctx.moveTo(x, topY);
+          ctx.lineTo(x, topBot);
+          ctx.stroke();
+          ctx.fillStyle = P.muted;
+          ctx.font = '10px NanumGothic, sans-serif';
+          ctx.fillText(nv + '명', x, topBot + 13);
+        });
+        ctx.textAlign = 'left';
+
+        // Draw exact step function
+        ctx.beginPath();
+        for (let nv = 1; nv <= 120; nv++) {
+          const cnt = calcPersonal(nv);
+          const x = mapX(nv);
+          const y = mapY(cnt);
+          if (nv === 1) ctx.moveTo(x, y);
+          else {
+            ctx.lineTo(x, mapY(calcPersonal(nv - 1)));
+            ctx.lineTo(x, y);
+          }
+        }
+        ctx.strokeStyle = P.navyMid;
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+
+        // Active marker pin
+        const pinX = mapX(animN);
+        const pinY = mapY(r.N);
+        ctx.strokeStyle = P.accent;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(pinX, topBot);
+        ctx.lineTo(pinX, pinY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.beginPath();
+        ctx.arc(pinX, pinY, 6, 0, Math.PI * 2);
+        ctx.fillStyle = P.accent;
+        ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        const lx = pinX < padL + plotW * 0.65 ? pinX + 10 : pinX - 96;
+        ctx.fillText('n=' + st.n + ' → ' + r.N + '명', lx, Math.max(topY + 16, pinY - 6));
+
+        // === BOTTOM 44%: Left = Allowable Consumption Bars, Right = Cycle & QC Card ===
+        const botTop = topBot + 26;
+        const botH = Math.max(100, h - botTop - 10);
+        const gap = 12;
+        const leftW = Math.round((plotW - gap) * 0.57);
+        const rightX = padL + leftW + gap;
+        const rightW = padL + plotW - rightX;
+
+        // Left: Allowable Consumption Bars (V/15, 2V/5, 3V/2)
+        ctx.fillStyle = P.surface;
+        ctx.fillRect(padL, botTop, leftW, botH);
+        ctx.strokeStyle = st.litTerm === 'allow' ? P.accent : P.grid;
+        ctx.lineWidth = st.litTerm === 'allow' ? 2.4 : 1;
+        ctx.strokeRect(padL, botTop, leftW, botH);
+
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillStyle = st.litTerm === 'allow' ? P.accent : P.navy;
+        ctx.fillText('② 1시간당 허용소비량 (적용 V=' + r.effV + ' m³)', padL + 10, botTop + 17);
+
+        const bars = [
+          { label: '1종·납 (V/15)', val: animV / 15, color: P.danger },
+          { label: '2종 (2V/5)', val: (2 * animV) / 5, color: P.accent },
+          { label: '3종 (3V/2)', val: (3 * animV) / 2, color: P.navyMid }
+        ];
+        const bStartX = padL + 84;
+        const bMaxW = Math.max(60, leftW - 140);
+        const rowStep = Math.min(25, (botH - 28) / 3);
+
+        bars.forEach(function (b, idx) {
+          const y = botTop + 26 + idx * rowStep;
+          const bw = Math.max(4, (b.val / 225) * bMaxW);
+          ctx.fillStyle = P.ink;
+          ctx.font = 'bold 10px NanumGothic, sans-serif';
+          ctx.fillText(b.label, padL + 8, y + 12);
+
+          ctx.fillStyle = P.tint;
+          ctx.fillRect(bStartX, y + 2, bMaxW, 14);
+          ctx.fillStyle = b.color;
+          ctx.fillRect(bStartX, y + 2, bw, 14);
+
+          ctx.fillStyle = b.color;
+          ctx.fillText(b.val.toFixed(1) + ' g', bStartX + bMaxW + 6, y + 12);
+        });
+
+        // Right: Area Points + Measurement Cycle & QC 75%
+        ctx.fillStyle = P.surface;
+        ctx.fillRect(rightX, botTop, rightW, botH);
+        ctx.strokeStyle = (st.litTerm === 'cycle' || st.litTerm === 'area') ? P.accent : P.grid;
+        ctx.lineWidth = (st.litTerm === 'cycle' || st.litTerm === 'area') ? 2.4 : 1;
+        ctx.strokeRect(rightX, botTop, rightW, botH);
+
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillStyle = (st.litTerm === 'cycle' || st.litTerm === 'area') ? P.accent : P.navy;
+        ctx.fillText('③ 측정주기·지역지점·정도관리', rightX + 10, botTop + 17);
+
+        const lines = [
+          '• 지역시료(' + st.area + 'm²): ' + r.pts + '개 지점 (50m²↑ 30m²당 +1)',
+          '• 일반: 6개월 1회 (최소간격 3개월)',
+          '• 초과: 3개월 1회 (최소간격 45일)',
+          '• 2회미만: 1년 1회 (최소간격 6개월)',
+          '• 정도관리 적합 합격 기준: 75% 이상'
+        ];
+        ctx.font = '10px NanumGothic, sans-serif';
+        const lineGap = Math.min(16, (botH - 26) / 5);
+        lines.forEach(function (txt, idx) {
+          ctx.fillStyle = idx === 4 ? P.ok : (idx === 2 ? P.danger : P.ink);
+          ctx.fillText(txt, rightX + 10, botTop + 34 + idx * lineGap);
+        });
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('sl-n').addEventListener('input', function (e) { st.n = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-area').addEventListener('input', function (e) { st.area = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-v').addEventListener('input', function (e) { st.vol = parseInt(e.target.value, 10); updateUI(); });
+
+      function setAll(n, area, vol) {
+        st.n = n; st.area = area; st.vol = vol;
+        document.getElementById('sl-n').value = String(n);
+        document.getElementById('sl-area').value = String(area);
+        document.getElementById('sl-v').value = String(vol);
+        updateUI();
+      }
+
+      document.getElementById('pre-33').addEventListener('click', function () { setAll(33, 65, 150); });
+      document.getElementById('pre-115').addEventListener('click', function () { setAll(115, 65, 150); });
+      document.getElementById('pre-150').addEventListener('click', function () { setAll(10, 45, 150); });
+      document.getElementById('pre-area110').addEventListener('click', function () { setAll(25, 110, 120); });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

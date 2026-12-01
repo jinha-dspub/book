@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w09 연속방정식 · 레이놀즈수 · 밀도보정 실험실</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span id="stage-title">덕트 직경 축소 가속 (v₂/v₁ = D₁²/D₂²) & 층류·난류 전환</span>
+        <span class="embed-badge">Canvas FlowField + Re</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="덕트 연속방정식과 레이놀즈수 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="kpi-grid">
+        <div class="kpi-box is-accent">
+          <div class="kpi-label">축소부 유속 v₂ (배율)</div>
+          <div class="kpi-value" id="kpi-v2">40.0 m/s (4.0×)</div>
+        </div>
+        <div class="kpi-box" id="kpi-re-box">
+          <div class="kpi-label">레이놀즈수 Re₂</div>
+          <div class="kpi-value" id="kpi-re">389,189</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">밀도보정계수 df</div>
+          <div class="kpi-value" id="kpi-df">1.000</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">보정 공기밀도 ρ</div>
+          <div class="kpi-value" id="kpi-rho">1.200 kg/m³</div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>출구 덕트 직경 D₂ (입구 D₁ = 30 cm 고정)</span>
+          <span class="control-val" id="val-d2">15 cm (D₂/D₁ = 0.50)</span>
+        </div>
+        <input type="range" id="sl-d2" min="10" max="30" step="1" value="15">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>입구 유속 v₁</span>
+          <span class="control-val" id="val-v1">10.00 m/s</span>
+        </div>
+        <input type="range" id="sl-v1" min="0.04" max="15.0" step="0.02" value="10.0">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>공기 온도 t (표준 21℃)</span>
+          <span class="control-val" id="val-t">21 ℃</span>
+        </div>
+        <input type="range" id="sl-t" min="-10" max="100" step="1" value="21">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>대기압 P (표준 760 mmHg)</span>
+          <span class="control-val" id="val-p">760 mmHg (10,332 mmH₂O)</span>
+        </div>
+        <input type="range" id="sl-p" min="650" max="800" step="5" value="760">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>빠른 프리셋</span></div>
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-half">직경 절반 → 유속 4배</button>
+          <button type="button" class="chip-btn" id="pre-laminar">층류 체험 (Re &lt; 2,100)</button>
+          <button type="button" class="chip-btn" id="pre-re2019">2019 기출 (Re≈195,000)</button>
+          <button type="button" class="chip-btn" id="pre-df2017">2017 기출 (5℃·700mmHg)</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        질량보존(연속방정식)에 의해 직경이 절반(30→15 cm)이 되면 단면적은 1/4로 줄어 유속은 정확히 4배로 가속됩니다.
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+      const flow = new window.IHPhysics.FlowFieldEngine(120);
+
+      const MU = 1.85e-5; // kg/(s*m)
+      const D1_CM = 30;
+
+      const st = {
+        d2Cm: 15,
+        v1: 10.0,
+        tempC: 21,
+        presMmHg: 760,
+        litTerm: null,
+        phase: 0
+      };
+
+      const slD2 = document.getElementById('sl-d2');
+      const slV1 = document.getElementById('sl-v1');
+      const slT = document.getElementById('sl-t');
+      const slP = document.getElementById('sl-p');
+
+      function compute() {
+        const d1 = D1_CM / 100;
+        const d2 = st.d2Cm / 100;
+        const df = (294 / (273 + st.tempC)) * (st.presMmHg / 760);
+        const rho = 1.2 * df;
+        const velRatio = (d1 * d1) / (d2 * d2);
+        const v2 = st.v1 * velRatio;
+        const re1 = (rho * st.v1 * d1) / MU;
+        const re2 = (rho * v2 * d2) / MU;
+        const regime = re2 < 2100 ? '층류' : (re2 <= 4000 ? '천이류' : '난류');
+        const mmH2O = (st.presMmHg / 760) * 10332;
+        const kPa = (st.presMmHg / 760) * 101.325;
+        return { d1, d2, df, rho, velRatio, v2, re1, re2, regime, mmH2O, kPa };
+      }
+
+      function updateUI() {
+        const m = compute();
+        document.getElementById('val-d2').textContent =
+          st.d2Cm + ' cm (D₂/D₁ = ' + (st.d2Cm / D1_CM).toFixed(2) + ')';
+        document.getElementById('val-v1').textContent = st.v1.toFixed(2) + ' m/s';
+        document.getElementById('val-t').textContent = st.tempC + ' ℃';
+        document.getElementById('val-p').textContent =
+          st.presMmHg + ' mmHg (' + Math.round(m.mmH2O).toLocaleString() + ' mmH₂O)';
+
+        document.getElementById('kpi-v2').textContent =
+          m.v2.toFixed(2) + ' m/s (' + m.velRatio.toFixed(2) + '×)';
+        document.getElementById('kpi-re').textContent =
+          Math.round(m.re2).toLocaleString() + ' (' + m.regime + ')';
+        document.getElementById('kpi-df').textContent = m.df.toFixed(3);
+        document.getElementById('kpi-rho').textContent = m.rho.toFixed(3) + ' kg/m³';
+
+        const reBox = document.getElementById('kpi-re-box');
+        reBox.classList.remove('is-ok', 'is-accent', 'is-danger');
+        if (m.re2 < 2100) reBox.classList.add('is-ok');
+        else if (m.re2 <= 4000) reBox.classList.add('is-accent');
+        else reBox.classList.add('is-danger');
+
+        const note = document.getElementById('insight-note');
+        if (m.re2 < 2100) {
+          note.textContent =
+            '현재 Re₂ = ' + Math.round(m.re2) + ' < 2,100 (층류). 유선이 나란히 흐릅니다. 실제 산업환기 덕트(10~20 m/s)는 대부분 Re > 4,000 난류입니다.';
+        } else if (m.re2 <= 4000) {
+          note.textContent =
+            '현재 Re₂ = ' + Math.round(m.re2) + ' (천이영역 2,100~4,000). 직경이 줄면 유속은 D²에 반비례해 커지고, Re = ρvD/μ는 D에 반비례해 커집니다.';
+        } else {
+          note.textContent =
+            '직경 ' + D1_CM + '→' + st.d2Cm + ' cm 축소로 유속이 ' + m.velRatio.toFixed(2) +
+            '배 가속되고 Re₂ = ' + Math.round(m.re2).toLocaleString() + ' (완전 난류). 밀도보정계수 df = ' + m.df.toFixed(3) + '.';
+        }
+      }
+
+      function ductHalfHeight(x, w, baseHalf) {
+        const xStart = w * 0.40;
+        const xEnd = w * 0.56;
+        const ratio = st.d2Cm / D1_CM;
+        const h2 = Math.max(18, baseHalf * ratio);
+        if (x <= xStart) return baseHalf;
+        if (x >= xEnd) return h2;
+        const t = (x - xStart) / (xEnd - xStart);
+        const s = t * t * (3 - 2 * t);
+        return baseHalf + (h2 - baseHalf) * s;
+      }
+
+      let lastW = 540;
+      let lastH = 380;
+
+      function spawnParticle(w, h) {
+        const cy = h * 0.36;
+        const baseHalf = Math.min(62, h * 0.19);
+        const lane = (Math.random() - 0.5) * 1.78; // -0.89..+0.89
+        return {
+          x: 24 + Math.random() * 18,
+          y: cy + lane * baseHalf,
+          lane: lane,
+          wobbleSeed: Math.random() * Math.PI * 2,
+          size: 1.8
+        };
+      }
+
+      flow.init(function () {
+        return spawnParticle(lastW, lastH);
+      });
+
+      function drawScene(ctx, w, h, m) {
+        const cy = h * 0.36;
+        const baseHalf = Math.min(62, h * 0.19);
+        const xL = 20;
+        const xR = w - 20;
+        const xStart = w * 0.40;
+        const xEnd = w * 0.56;
+        const h2 = Math.max(18, baseHalf * (st.d2Cm / D1_CM));
+
+        // Background grid
+        ctx.strokeStyle = P.grid;
+        ctx.lineWidth = 0.7;
+        for (let gx = 40; gx < w; gx += 40) {
+          ctx.beginPath();
+          ctx.moveTo(gx, 0);
+          ctx.lineTo(gx, h * 0.68);
+          ctx.stroke();
+        }
+
+        // Duct interior fill
+        ctx.beginPath();
+        ctx.moveTo(xL, cy - baseHalf);
+        ctx.lineTo(xStart, cy - baseHalf);
+        ctx.lineTo(xEnd, cy - h2);
+        ctx.lineTo(xR, cy - h2);
+        ctx.lineTo(xR, cy + h2);
+        ctx.lineTo(xEnd, cy + h2);
+        ctx.lineTo(xStart, cy + baseHalf);
+        ctx.lineTo(xL, cy + baseHalf);
+        ctx.closePath();
+        ctx.fillStyle = P.tint;
+        ctx.fill();
+
+        // Duct walls
+        ctx.strokeStyle = (st.litTerm === 'diam') ? P.accent : P.navy;
+        ctx.lineWidth = (st.litTerm === 'diam') ? 4 : 3;
+        ctx.beginPath();
+        ctx.moveTo(xL, cy - baseHalf);
+        ctx.lineTo(xStart, cy - baseHalf);
+        ctx.lineTo(xEnd, cy - h2);
+        ctx.lineTo(xR, cy - h2);
+        ctx.moveTo(xL, cy + baseHalf);
+        ctx.lineTo(xStart, cy + baseHalf);
+        ctx.lineTo(xEnd, cy + h2);
+        ctx.lineTo(xR, cy + h2);
+        ctx.stroke();
+
+        // Dimension labels D1, D2
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('입구 D₁ = 30 cm', xL + 8, cy - baseHalf - 10);
+        ctx.fillStyle = (st.litTerm === 'vel') ? P.accent : P.navyMid;
+        ctx.fillText('v₁ = ' + st.v1.toFixed(2) + ' m/s', xL + 8, cy + baseHalf + 18);
+
+        ctx.fillStyle = (st.litTerm === 'diam' || st.litTerm === 'vel') ? P.accent : P.navy;
+        ctx.fillText('출구 D₂ = ' + st.d2Cm + ' cm', xEnd + 10, cy - h2 - 10);
+        ctx.fillStyle = P.accent;
+        ctx.fillText(
+          'v₂ = ' + m.v2.toFixed(2) + ' m/s (' + m.velRatio.toFixed(1) + '×)',
+          xEnd + 10,
+          cy + h2 + 18
+        );
+
+        // Regime badge
+        const regColor = m.re2 < 2100 ? P.ok : (m.re2 <= 4000 ? P.accent : P.danger);
+        ctx.fillStyle = regColor;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText(
+          'Re₂ = ' + Math.round(m.re2).toLocaleString() + ' → ' + m.regime,
+          xEnd + 10,
+          cy - h2 - 26
+        );
+
+        // Bottom info card: Density Correction & Pressure Scale
+        const panelY = h * 0.69;
+        const panelH = h - panelY - 10;
+        ctx.fillStyle = P.surface;
+        ctx.strokeStyle = (st.litTerm === 'df' || st.litTerm === 'temp' || st.litTerm === 'pres') ? P.accent : P.grid;
+        ctx.lineWidth = (st.litTerm === 'df' || st.litTerm === 'temp' || st.litTerm === 'pres') ? 2.2 : 1.2;
+        ctx.fillRect(14, panelY, w - 28, panelH);
+        ctx.strokeRect(14, panelY, w - 28, panelH);
+
+        ctx.font = 'bold 11.5px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText(
+          '밀도보정 df = (294 / ' + (273 + st.tempC) + ') × (' + st.presMmHg + ' / 760) = ' + m.df.toFixed(3),
+          24,
+          panelY + 20
+        );
+
+        // df bar (0.6 ~ 1.3 scale)
+        const barX = 24;
+        const barY = panelY + 28;
+        const barW = w - 48;
+        const barH = 14;
+        ctx.fillStyle = '#E8EFF4';
+        ctx.fillRect(barX, barY, barW, barH);
+        const stdX = barX + ((1.0 - 0.6) / 0.7) * barW;
+        const dfNorm = Math.max(0, Math.min(1, (m.df - 0.6) / 0.7));
+        ctx.fillStyle = (st.litTerm === 'df') ? P.accent : P.navyMid;
+        ctx.fillRect(barX, barY, dfNorm * barW, barH);
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(stdX, barY - 3);
+        ctx.lineTo(stdX, barY + barH + 3);
+        ctx.stroke();
+
+        ctx.font = '11px NanumGothic, sans-serif';
+        ctx.fillStyle = P.muted;
+        ctx.fillText('표준 1.000 (21℃·760mmHg)', stdX - 62, barY + barH + 14);
+
+        // Pressure unit conversion line
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillStyle = (st.litTerm === 'pres') ? P.accent : P.ink;
+        ctx.fillText(
+          '압력 환산: ' + (st.presMmHg / 760).toFixed(3) + ' atm = ' +
+          st.presMmHg + ' mmHg = ' + Math.round(m.mmH2O).toLocaleString() +
+          ' mmH₂O = ' + m.kPa.toFixed(1) + ' kPa',
+          24,
+          panelY + panelH - 10
+        );
+      }
+
+      let lastTime = performance.now();
+      function frame(now) {
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        st.phase += dt * 7;
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        lastW = w;
+        lastH = h;
+
+        const m = compute();
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        drawScene(ctx, w, h, m);
+
+        const cy = h * 0.36;
+        const baseHalf = Math.min(62, h * 0.19);
+        const xL = 20;
+        const xR = w - 20;
+        const turbStrength = m.re2 < 2100 ? 0 : (m.re2 <= 4000 ? 18 : 55);
+        const visualBaseSpd = 38 + Math.log10(1 + st.v1 * 5) * 42;
+
+        flow.step(
+          dt,
+          function (px, py, p) {
+            const hh = ductHalfHeight(px, w, baseHalf);
+            const localRatio = (baseHalf / hh) * (baseHalf / hh);
+            const vx = Math.min(460, visualBaseSpd * localRatio);
+            const targetY = cy + p.lane * (hh - 5);
+            let vy = (targetY - py) * 7;
+            if (turbStrength > 0) {
+              const localRe = px > w * 0.48 ? m.re2 : m.re1;
+              const locTurb = localRe < 2100 ? 0 : (localRe <= 4000 ? 22 : 65);
+              vy += Math.sin(st.phase * 1.9 + px * 0.08 + p.wobbleSeed) * locTurb;
+            }
+            return { vx: vx, vy: vy };
+          },
+          function () {
+            return spawnParticle(w, h);
+          },
+          function (p) {
+            const hh = ductHalfHeight(p.x, w, baseHalf);
+            if (p.y < cy - hh + 4) p.y = cy - hh + 4;
+            if (p.y > cy + hh - 4) p.y = cy + hh - 4;
+            return p.x > xR - 4 || p.x < xL || p.age > 6;
+          }
+        );
+
+        flow.draw(ctx, function (p) {
+          const inNarrow = p.x > w * 0.48;
+          if (st.litTerm === 're') {
+            return m.re2 < 2100 ? P.ok : (m.re2 <= 4000 ? P.accent : P.danger);
+          }
+          if (inNarrow) {
+            return m.re2 < 2100 ? P.ok : P.accent;
+          }
+          return P.navyMid;
+        });
+
+        requestAnimationFrame(frame);
+      }
+
+      function applyPreset(d2Cm, v1, tempC, pres) {
+        st.d2Cm = d2Cm;
+        st.v1 = v1;
+        st.tempC = tempC;
+        st.presMmHg = pres;
+        slD2.value = String(d2Cm);
+        slV1.value = String(v1);
+        slT.value = String(tempC);
+        slP.value = String(pres);
+        updateUI();
+      }
+
+      slD2.addEventListener('input', function () {
+        st.d2Cm = parseInt(slD2.value, 10);
+        updateUI();
+      });
+      slV1.addEventListener('input', function () {
+        st.v1 = parseFloat(slV1.value);
+        updateUI();
+      });
+      slT.addEventListener('input', function () {
+        st.tempC = parseInt(slT.value, 10);
+        updateUI();
+      });
+      slP.addEventListener('input', function () {
+        st.presMmHg = parseInt(slP.value, 10);
+        updateUI();
+      });
+
+      document.getElementById('pre-half').addEventListener('click', function () {
+        applyPreset(15, 10.0, 21, 760);
+      });
+      document.getElementById('pre-laminar').addEventListener('click', function () {
+        applyPreset(30, 0.08, 21, 760);
+      });
+      document.getElementById('pre-re2019').addEventListener('click', function () {
+        applyPreset(30, 10.0, 21, 760);
+      });
+      document.getElementById('pre-df2017').addEventListener('click', function () {
+        applyPreset(20, 8.0, 5, 700);
+      });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w03 표준화 노출농도 (Y) · SAE · UCL / LCL 3구간 판정</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span>기준선 1.0 위아래 [LCL, UCL] 신뢰구간 오차막대 3구간 실시간 판정</span>
+        <span class="embed-badge">OSHA 95% Confidence Lab</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="SAE UCL LCL 3구간 판정 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="kpi-grid">
+        <div class="kpi-box" id="kpi-verdict-box">
+          <div class="kpi-label">95% 신뢰구간 최종 판정</div>
+          <div class="kpi-value" id="kpi-verdict">초과 가능성</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">표준화 농도 (Y = C/OEL)</div>
+          <div class="kpi-value" id="kpi-y">0.900</div>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-box">
+          <div class="kpi-label">LCL = Y − SAE</div>
+          <div class="kpi-value" id="kpi-lcl">0.768</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">UCL = Y + SAE</div>
+          <div class="kpi-value" id="kpi-ucl">1.032</div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>측정농도 C (mg/m³)</span>
+          <span class="control-val" id="val-c">0.045 mg/m³</span>
+        </div>
+        <input type="range" id="sl-c" min="0.005" max="0.090" step="0.001" value="0.045">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>노출기준 OEL (mg/m³)</span>
+          <span class="control-val" id="val-oel">0.050 mg/m³ (납)</span>
+        </div>
+        <input type="range" id="sl-oel" min="0.020" max="0.100" step="0.005" value="0.050">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>시료채취·분석오차 (SAE)</span>
+          <span class="control-val" id="val-sae">0.132</span>
+        </div>
+        <input type="range" id="sl-sae" min="0.04" max="0.25" step="0.002" value="0.132">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>기출 3구간 프리셋</span></div>
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-ok">미초과 (0.035)</button>
+          <button type="button" class="chip-btn accent" id="pre-poss">가능성 (0.045 기출)</button>
+          <button type="button" class="chip-btn" id="pre-over">초과 (0.065 기출)</button>
+          <button type="button" class="chip-btn" id="pre-neg">음수 LCL (0.005)</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        Y = 0.900으로 기준(1.0) 미만이지만, UCL(1.032)이 1.0 선을 넘기므로 '초과 가능성 있음'으로 판정됩니다!
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        c: 0.045,
+        oel: 0.050,
+        sae: 0.132,
+        litTerm: null
+      };
+
+      const ySpring = new window.IHPhysics.SpringValue(0.90, 90, 14);
+      const saeSpring = new window.IHPhysics.SpringValue(0.132, 90, 14);
+
+      function calc(c, oel, sae) {
+        const y = c / oel;
+        const ucl = y + sae;
+        const lcl = y - sae;
+        let zone = 'possible';
+        if (ucl <= 1.0) zone = 'ok';
+        else if (lcl > 1.0) zone = 'exceed';
+        return { y, ucl, lcl, zone };
+      }
+
+      function updateUI() {
+        const m = calc(st.c, st.oel, st.sae);
+        ySpring.setTarget(m.y);
+        saeSpring.setTarget(st.sae);
+
+        document.getElementById('val-c').textContent = st.c.toFixed(3) + ' mg/m³';
+        document.getElementById('val-oel').textContent = st.oel.toFixed(3) + ' mg/m³';
+        document.getElementById('val-sae').textContent = st.sae.toFixed(3);
+
+        document.getElementById('kpi-y').textContent = m.y.toFixed(3);
+        document.getElementById('kpi-lcl').textContent = m.lcl.toFixed(3);
+        document.getElementById('kpi-ucl').textContent = m.ucl.toFixed(3);
+
+        const vbox = document.getElementById('kpi-verdict-box');
+        vbox.classList.remove('is-ok', 'is-accent', 'is-danger');
+        const vEl = document.getElementById('kpi-verdict');
+        const note = document.getElementById('insight-note');
+
+        if (m.zone === 'ok') {
+          vbox.classList.add('is-ok');
+          vEl.textContent = '미초과 (적합)';
+          note.textContent =
+            'UCL(' + m.ucl.toFixed(3) + ') ≤ 1.0! 측정오차(SAE)를 최대로 더해도 기준선 1.0 아래에 있어 노출기준 미초과가 확정됩니다.';
+        } else if (m.zone === 'exceed') {
+          vbox.classList.add('is-danger');
+          vEl.textContent = '확실 초과';
+          note.textContent =
+            'LCL(' + m.lcl.toFixed(3) + ') > 1.0! 측정오차(SAE)를 최대로 빼도 기준선 1.0 위에 있어 노출기준 초과가 확정됩니다.';
+        } else {
+          vbox.classList.add('is-accent');
+          vEl.textContent = '초과 가능성';
+          note.textContent =
+            'LCL(' + m.lcl.toFixed(3) + ') ≤ 1.0 < UCL(' + m.ucl.toFixed(3) + ')! 오차막대가 기준선 1.0을 가로지르므로 초과 가능성 구간입니다.';
+        }
+      }
+
+      let lastTime = performance.now();
+      function frame(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+
+        const yCur = ySpring.step(dt);
+        const saeCur = saeSpring.step(dt);
+        const ucl = yCur + saeCur;
+        const lcl = yCur - saeCur;
+        const zone = ucl <= 1.0 ? 'ok' : (lcl > 1.0 ? 'exceed' : 'possible');
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        // Horizontal standardized scale from -0.2 to 2.0
+        const minV = -0.2;
+        const maxV = 2.0;
+        const padL = 34;
+        const padR = 34;
+        const axisW = w - padL - padR;
+        const mapX = function (v) {
+          const clamped = Math.max(minV, Math.min(maxV, v));
+          return padL + ((clamped - minV) / (maxV - minV)) * axisW;
+        };
+
+        const xOne = mapX(1.0);
+        const topY = 42;
+        const axisY = Math.round(h * 0.50);
+
+        // Background 2 halves around 1.0
+        ctx.fillStyle = 'rgba(30, 107, 82, 0.06)';
+        ctx.fillRect(padL, topY, xOne - padL, h - topY - 62);
+        ctx.fillStyle = 'rgba(180, 84, 78, 0.06)';
+        ctx.fillRect(xOne, topY, padL + axisW - xOne, h - topY - 62);
+
+        // Vertical grid ticks
+        [0, 0.5, 1.0, 1.5, 2.0].forEach(function (v) {
+          const gx = mapX(v);
+          ctx.strokeStyle = v === 1.0 ? P.danger : P.grid;
+          ctx.lineWidth = v === 1.0 ? (st.litTerm === 'oel1' ? 3.5 : 2.5) : 1;
+          if (v === 1.0) ctx.setLineDash([7, 4]);
+          ctx.beginPath();
+          ctx.moveTo(gx, topY);
+          ctx.lineTo(gx, h - 62);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.fillStyle = v === 1.0 ? P.danger : P.muted;
+          ctx.font = v === 1.0 ? 'bold 12px NanumGothic, sans-serif' : '11px NanumGothic, sans-serif';
+          ctx.fillText(v.toFixed(1), gx - 10, h - 44);
+        });
+
+        // OEL = 1.0 banner
+        ctx.fillStyle = P.danger;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText('노출기준선 Y = 1.0 (OEL)', xOne - 66, topY - 12);
+
+        // Horizontal main axis
+        ctx.strokeStyle = P.navy4;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(padL, axisY);
+        ctx.lineTo(padL + axisW, axisY);
+        ctx.stroke();
+
+        // Draw [LCL, UCL] confidence interval bar
+        const xL = mapX(lcl);
+        const xY = mapX(yCur);
+        const xU = mapX(ucl);
+        const barCol = zone === 'ok' ? P.ok : (zone === 'exceed' ? P.danger : P.accent);
+
+        // Soft glow band
+        ctx.fillStyle = zone === 'ok' ? 'rgba(30,107,82,0.18)' : (zone === 'exceed' ? 'rgba(180,84,78,0.18)' : 'rgba(192,86,33,0.18)');
+        ctx.fillRect(xL, axisY - 22, Math.max(2, xU - xL), 44);
+
+        // Main error bar line
+        ctx.strokeStyle = st.litTerm === 'sae' ? P.accent : barCol;
+        ctx.lineWidth = st.litTerm === 'sae' ? 5.5 : 4;
+        ctx.beginPath();
+        ctx.moveTo(xL, axisY);
+        ctx.lineTo(xU, axisY);
+        ctx.stroke();
+
+        // End caps (LCL & UCL)
+        ctx.lineWidth = 3.2;
+        ctx.strokeStyle = st.litTerm === 'lcl' ? P.accent : barCol;
+        ctx.beginPath();
+        ctx.moveTo(xL, axisY - 16);
+        ctx.lineTo(xL, axisY + 16);
+        ctx.stroke();
+
+        ctx.strokeStyle = st.litTerm === 'ucl' ? P.accent : barCol;
+        ctx.beginPath();
+        ctx.moveTo(xU, axisY - 16);
+        ctx.lineTo(xU, axisY + 16);
+        ctx.stroke();
+
+        // Center dot Y
+        ctx.beginPath();
+        ctx.arc(xY, axisY, st.litTerm === 'yval' ? 9 : 7, 0, Math.PI * 2);
+        ctx.fillStyle = P.navy;
+        ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Labels for LCL, Y, UCL
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('Y=' + yCur.toFixed(3), xY - 24, axisY - 28);
+
+        ctx.fillStyle = barCol;
+        ctx.fillText('LCL=' + lcl.toFixed(3), Math.max(padL, xL - 32), axisY + 34);
+        ctx.fillText('UCL=' + ucl.toFixed(3), Math.min(w - 92, xU - 20), axisY + 34);
+
+        // SAE width braces
+        ctx.fillStyle = st.litTerm === 'sae' ? P.accent : P.muted;
+        ctx.font = '10px NanumGothic, sans-serif';
+        if (xY - xL > 34) {
+          ctx.fillText('−SAE', (xL + xY) / 2 - 14, axisY - 7);
+          ctx.fillText('+SAE', (xY + xU) / 2 - 14, axisY - 7);
+        }
+
+        // Bottom 3-zone status badges
+        const zones = [
+          { id: 'ok', txt: '① 미초과: UCL ≤ 1', col: P.ok },
+          { id: 'possible', txt: '② 초과가능: LCL ≤ 1 < UCL', col: P.accent },
+          { id: 'exceed', txt: '③ 확실초과: LCL > 1', col: P.danger }
+        ];
+        const zw = (w - padL - padR - 16) / 3;
+        zones.forEach(function (z, idx) {
+          const zx = padL + idx * (zw + 8);
+          const zy = h - 30;
+          const active = zone === z.id;
+          ctx.fillStyle = active ? z.col : P.tint;
+          ctx.fillRect(zx, zy, zw, 22);
+          ctx.fillStyle = active ? '#FFFFFF' : P.muted;
+          ctx.font = active ? 'bold 10px NanumGothic, sans-serif' : '10px NanumGothic, sans-serif';
+          ctx.fillText(z.txt, zx + 6, zy + 15);
+        });
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('sl-c').addEventListener('input', function (e) { st.c = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-oel').addEventListener('input', function (e) { st.oel = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-sae').addEventListener('input', function (e) { st.sae = parseFloat(e.target.value); updateUI(); });
+
+      function setPreset(c, oel, sae) {
+        st.c = c; st.oel = oel; st.sae = sae;
+        document.getElementById('sl-c').value = String(c);
+        document.getElementById('sl-oel').value = String(oel);
+        document.getElementById('sl-sae').value = String(sae);
+        updateUI();
+      }
+
+      document.getElementById('pre-ok').addEventListener('click', function () { setPreset(0.035, 0.050, 0.132); });
+      document.getElementById('pre-poss').addEventListener('click', function () { setPreset(0.045, 0.050, 0.132); });
+      document.getElementById('pre-over').addEventListener('click', function () { setPreset(0.065, 0.050, 0.132); });
+      document.getElementById('pre-neg').addEventListener('click', function () { setPreset(0.005, 0.100, 0.120); });
+
+      window.IHPhysics.listenHighlightTerm(function (term) { st.litTerm = term; });
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

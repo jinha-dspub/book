@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w02 최소 채취시간(LOQ) & 비누거품미터 유량 보정 2탭 실험실</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span id="canvas-title">① LOQ 저울 도달 모래시계: t_min = LOQ / (C · Q)</span>
+        <span class="embed-badge">2-Tab Sampling Lab</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="최소 채취시간 및 비누거품미터 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="toggle-row">
+        <button type="button" class="chip-btn accent active" id="tab-loq">① LOQ 최소 채취시간</button>
+        <button type="button" class="chip-btn" id="tab-soap">② 비누거품미터 유량</button>
+      </div>
+
+      <!-- TAB 1: LOQ Controls -->
+      <div id="panel-loq">
+        <div class="kpi-grid">
+          <div class="kpi-box is-accent">
+            <div class="kpi-label">최소 채취시간 t_min</div>
+            <div class="kpi-value" id="kpi-tmin">13.3 min</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">최소 공기량 V_min</div>
+            <div class="kpi-value" id="kpi-vmin">2.66 L</div>
+          </div>
+        </div>
+
+        <div class="control-group" style="margin-top:8px">
+          <div class="control-label">
+            <span>정량한계 LOQ (≈ 10s = 3.3·LOD)</span>
+            <span class="control-val" id="v-loq">0.50 mg</span>
+          </div>
+          <input type="range" id="sl-loq" min="0.05" max="1.5" step="0.05" value="0.5">
+        </div>
+
+        <div class="control-group">
+          <div class="control-label">
+            <span>추정 농도 C (톨루엔 25℃, MW=92)</span>
+            <span class="control-val" id="v-cppm">50 ppm (0.188 mg/L)</span>
+          </div>
+          <input type="range" id="sl-cppm" min="5" max="150" step="5" value="50">
+        </div>
+
+        <div class="control-group">
+          <div class="control-label">
+            <span>펌프 채취유량 Q</span>
+            <span class="control-val" id="v-q">0.20 L/min</span>
+          </div>
+          <input type="range" id="sl-q" min="0.05" max="1.0" step="0.05" value="0.2">
+        </div>
+
+        <div class="control-group">
+          <div class="control-label"><span>기출 프리셋</span></div>
+          <div class="preset-row">
+            <button type="button" class="chip-btn" id="pre-tol50">기사17: 톨루엔 50ppm</button>
+            <button type="button" class="chip-btn" id="pre-oel10">기사20: OEL 10% (10ppm)</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: Soap Bubble Meter Controls -->
+      <div id="panel-soap" style="display:none">
+        <div class="kpi-grid">
+          <div class="kpi-box is-accent">
+            <div class="kpi-label">보정 유량 Q (L/min)</div>
+            <div class="kpi-value" id="kpi-soap-q">2.26 L/min</div>
+          </div>
+          <div class="kpi-box is-ok">
+            <div class="kpi-label">원통 부피 V = πr²h</div>
+            <div class="kpi-value" id="kpi-soap-v">377.0 mL</div>
+          </div>
+        </div>
+
+        <div class="control-group" style="margin-top:8px">
+          <div class="control-label">
+            <span>원통 내경 D (반지름 r = D/2)</span>
+            <span class="control-val" id="v-diam">D = 4.0 cm (r = 2.0 cm)</span>
+          </div>
+          <input type="range" id="sl-diam" min="2" max="8" step="0.5" value="4">
+        </div>
+
+        <div class="control-group">
+          <div class="control-label">
+            <span>비누막 이동거리 h</span>
+            <span class="control-val" id="v-height">30 cm</span>
+          </div>
+          <input type="range" id="sl-height" min="10" max="50" step="2" value="30">
+        </div>
+
+        <div class="control-group">
+          <div class="control-label">
+            <span>통과 시간 t</span>
+            <span class="control-val" id="v-sec">10.0 초</span>
+          </div>
+          <input type="range" id="sl-sec" min="4" max="40" step="1" value="10">
+        </div>
+
+        <div class="control-group">
+          <div class="control-label"><span>기출 프리셋</span></div>
+          <div class="preset-row">
+            <button type="button" class="chip-btn" id="pre-cyl">기사04: 내경4·높이30·10초</button>
+            <button type="button" class="chip-btn" id="pre-bur">산기16: 1000mL·28초</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        정량한계(LOQ 0.50 mg)를 채우려면 농도(0.188 mg/L)×유량(0.20 L/min) 속도로 최소 13.3분 채취해야 합니다!
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        tab: 'loq', // 'loq' | 'soap'
+        loq: 0.5,
+        cppm: 50,
+        mw: 92,
+        q: 0.2,
+        diam: 4.0,
+        height: 30,
+        sec: 10,
+        litTerm: null
+      };
+
+      function calcLOQ() {
+        const cMgM3 = st.cppm * (st.mw / 24.45);
+        const cMgL = cMgM3 / 1000;
+        const vMin = st.loq / cMgL;
+        const tMin = vMin / st.q;
+        const lod = st.loq / 3.333;
+        return { cMgM3, cMgL, vMin, tMin, lod };
+      }
+
+      function calcSoap() {
+        const r = st.diam / 2;
+        const volMl = Math.PI * r * r * st.height;
+        const volL = volMl / 1000;
+        const qLmin = volL / (st.sec / 60);
+        return { r, volMl, volL, qLmin };
+      }
+
+      function updateUI() {
+        const isLoq = st.tab === 'loq';
+        document.getElementById('panel-loq').style.display = isLoq ? 'block' : 'none';
+        document.getElementById('panel-soap').style.display = isLoq ? 'none' : 'block';
+        document.getElementById('tab-loq').classList.toggle('active', isLoq);
+        document.getElementById('tab-soap').classList.toggle('active', !isLoq);
+        document.getElementById('canvas-title').textContent = isLoq
+          ? '① LOQ 저울 도달 모래시계: t_min = LOQ / (C · Q)'
+          : '② 비누거품미터 (1차 표준기) 원통 상승 타이머: Q = πr²h / t';
+
+        const l = calcLOQ();
+        document.getElementById('v-loq').textContent = st.loq.toFixed(2) + ' mg';
+        document.getElementById('v-cppm').textContent = st.cppm + ' ppm (' + l.cMgL.toFixed(3) + ' mg/L)';
+        document.getElementById('v-q').textContent = st.q.toFixed(2) + ' L/min';
+        document.getElementById('kpi-tmin').textContent = l.tMin.toFixed(1) + ' min';
+        document.getElementById('kpi-vmin').textContent = l.vMin.toFixed(2) + ' L';
+
+        const s = calcSoap();
+        document.getElementById('v-diam').textContent = 'D = ' + st.diam.toFixed(1) + ' cm (r = ' + s.r.toFixed(2) + ' cm)';
+        document.getElementById('v-height').textContent = st.height + ' cm';
+        document.getElementById('v-sec').textContent = st.sec.toFixed(1) + ' 초';
+        document.getElementById('kpi-soap-q').textContent = s.qLmin.toFixed(2) + ' L/min';
+        document.getElementById('kpi-soap-v').textContent = s.volMl.toFixed(1) + ' mL';
+
+        const note = document.getElementById('insight-note');
+        if (isLoq) {
+          note.textContent =
+            'LOD(=3s) ≈ ' + l.lod.toFixed(2) + ' mg, LOQ(=10s ≈ 3.3·LOD) = ' + st.loq.toFixed(2) + ' mg. 농도가 낮을수록(예: OEL 10%) t_min=' + l.tMin.toFixed(1) + '분으로 길어집니다!';
+        } else {
+          note.textContent =
+            '원통 내경 ' + st.diam.toFixed(1) + ' cm → 반지름 r=' + s.r.toFixed(2) + ' cm! V=πr²h=' + s.volMl.toFixed(1) + ' mL(' + s.volL.toFixed(3) + ' L)를 ' + st.sec + '초로 나누고 ×60 → Q=' + s.qLmin.toFixed(2) + ' L/min.';
+        }
+      }
+
+      function drawLOQ(ctx, w, h, now) {
+        const l = calcLOQ();
+        const pad = 18;
+
+        // Animated progress cycle (0 -> 1.15 over 5 seconds)
+        const cycle = ((now * 0.00024) % 1.25);
+        const prog = Math.min(1.15, cycle);
+        const curMass = st.loq * prog;
+        const curTime = l.tMin * prog;
+
+        // Left: Analytical balance / collection column
+        const colX = pad + 26;
+        const colY = pad + 32;
+        const colW = Math.min(148, w * 0.34);
+        const colH = h - pad * 2 - 58;
+        const maxMass = st.loq * 1.25;
+
+        ctx.fillStyle = P.surface;
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(colX, colY, colW, colH, 10);
+        ctx.fill();
+        ctx.stroke();
+
+        // Falling droplets from pump nozzle
+        const dropY = colY + ((now * 0.14) % Math.max(20, colH * (1 - prog / 1.25)));
+        ctx.fillStyle = P.navyMid;
+        ctx.beginPath();
+        ctx.arc(colX + colW / 2, dropY, 4, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Accumulated mass fill
+        const fillH = Math.min(colH - 4, (curMass / maxMass) * (colH - 4));
+        const reached = curMass >= st.loq;
+        ctx.fillStyle = reached ? 'rgba(30,107,82,0.72)' : 'rgba(43,106,143,0.68)';
+        ctx.fillRect(colX + 2, colY + colH - fillH - 2, colW - 4, fillH);
+
+        // LOD line (3s)
+        const lodY = colY + colH - (l.lod / maxMass) * colH;
+        ctx.strokeStyle = P.muted;
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(colX - 8, lodY);
+        ctx.lineTo(colX + colW + 8, lodY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = P.muted;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillText('LOD (3s) = ' + l.lod.toFixed(2) + ' mg', colX + colW + 14, lodY + 4);
+
+        // LOQ line (10s)
+        const loqY = colY + colH - (st.loq / maxMass) * colH;
+        const loqLit = st.litTerm === 'loq';
+        ctx.strokeStyle = P.accent;
+        ctx.lineWidth = loqLit ? 3 : 2.2;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.moveTo(colX - 8, loqY);
+        ctx.lineTo(colX + colW + 8, loqY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = P.accent;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText('LOQ (10s) = ' + st.loq.toFixed(2) + ' mg', colX + colW + 14, loqY + 4);
+
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText('포집 질량 m(t) = C·Q·t', colX, colY - 10);
+
+        // Right: Hourglass / Time readout card
+        const rx = colX + colW + 150;
+        if (w - rx > 110) {
+          const rw = w - rx - pad;
+          ctx.fillStyle = st.litTerm === 'tmin' ? P.accentSoft : P.surface;
+          ctx.strokeStyle = reached ? P.ok : (st.litTerm === 'tmin' ? P.accent : P.grid);
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.roundRect(rx, colY, rw, 128, 10);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = P.muted;
+          ctx.font = 'bold 11px NanumGothic, sans-serif';
+          ctx.fillText('경과 채취시간', rx + 12, colY + 22);
+          ctx.fillStyle = reached ? P.ok : P.navy;
+          ctx.font = 'bold 22px NanumGothic, sans-serif';
+          ctx.fillText(curTime.toFixed(1) + ' 분', rx + 12, colY + 52);
+
+          ctx.fillStyle = P.accent;
+          ctx.font = 'bold 12px NanumGothic, sans-serif';
+          ctx.fillText('목표 t_min = ' + l.tMin.toFixed(1) + ' 분', rx + 12, colY + 80);
+          ctx.fillStyle = P.ink;
+          ctx.font = '11px NanumGothic, sans-serif';
+          ctx.fillText(reached ? '✓ LOQ 도달 (신뢰 정량 가능)' : '… 시료 축적 중', rx + 12, colY + 106);
+        }
+
+        // Bottom formula summary bar
+        const botY = colY + colH + 10;
+        ctx.fillStyle = P.tint;
+        ctx.strokeStyle = P.navy5;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(pad, botY, w - pad * 2, 34, 8);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 11.5px NanumGothic, sans-serif';
+        ctx.fillText(
+          't_min = ' + st.loq.toFixed(2) + ' mg ÷ (' + l.cMgL.toFixed(3) + ' mg/L × ' + st.q.toFixed(2) + ' L/min) = ' + l.tMin.toFixed(1) + ' min  (V_min = ' + l.vMin.toFixed(2) + ' L)',
+          pad + 12,
+          botY + 21
+        );
+      }
+
+      function drawSoap(ctx, w, h, now) {
+        const s = calcSoap();
+        const pad = 18;
+        const soapLit = st.litTerm === 'soap';
+
+        // Animated rising soap film proportional to actual sec (sped up 3x for smooth viewing)
+        const periodMs = Math.max(1800, st.sec * 320);
+        const frac = (now % periodMs) / periodMs;
+        const curSec = frac * st.sec;
+
+        // Glass burette cylinder
+        const cylW = Math.max(54, Math.min(126, st.diam * 18));
+        const cylH = h - pad * 2 - 64;
+        const cylX = pad + 74;
+        const cylY = pad + 26;
+
+        // Cylinder body
+        ctx.fillStyle = 'rgba(238, 245, 250, 0.72)';
+        ctx.strokeStyle = soapLit ? P.accent : P.navy;
+        ctx.lineWidth = soapLit ? 2.6 : 2;
+        ctx.beginPath();
+        ctx.roundRect(cylX, cylY, cylW, cylH, 8);
+        ctx.fill();
+        ctx.stroke();
+
+        // Graduation ticks
+        for (let i = 0; i <= 10; i++) {
+          const ty = cylY + cylH - (cylH * i) / 10;
+          ctx.strokeStyle = P.muted;
+          ctx.lineWidth = i % 5 === 0 ? 1.6 : 1;
+          ctx.beginPath();
+          ctx.moveTo(cylX, ty);
+          ctx.lineTo(cylX + (i % 5 === 0 ? 14 : 8), ty);
+          ctx.stroke();
+        }
+
+        // Soap squeeze bulb at bottom
+        ctx.fillStyle = P.navyMid;
+        ctx.beginPath();
+        ctx.arc(cylX + cylW / 2, cylY + cylH + 12, 12, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Rising soap film membrane
+        const filmY = cylY + cylH - 8 - frac * (cylH - 22);
+        ctx.fillStyle = 'rgba(43, 106, 143, 0.14)';
+        ctx.fillRect(cylX + 2, filmY, cylW - 4, cylY + cylH - filmY - 2);
+
+        // Iridescent soap meniscus curve
+        ctx.strokeStyle = P.accent;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.moveTo(cylX + 3, filmY);
+        ctx.quadraticCurveTo(cylX + cylW / 2, filmY - 9, cylX + cylW - 3, filmY);
+        ctx.stroke();
+
+        // Height dimension arrow on left
+        ctx.strokeStyle = P.navyMid;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(cylX - 18, cylY + 14);
+        ctx.lineTo(cylX - 18, cylY + cylH - 8);
+        ctx.stroke();
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.textAlign = 'right';
+        ctx.fillText('h=' + st.height + 'cm', cylX - 24, cylY + cylH / 2 + 4);
+        ctx.textAlign = 'center';
+        ctx.fillText('내경 D=' + st.diam.toFixed(1) + 'cm', cylX + cylW / 2, cylY - 8);
+        ctx.textAlign = 'left';
+
+        // Right side: Digital stopwatch & step math
+        const rx = cylX + cylW + 26;
+        const rw = Math.max(150, w - rx - pad);
+        ctx.fillStyle = soapLit ? P.accentSoft : P.surface;
+        ctx.strokeStyle = soapLit ? P.accent : P.grid;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(rx, cylY, rw, cylH, 10);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = P.muted;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillText('비누막 상승 스톱워치', rx + 14, cylY + 24);
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 24px NanumGothic, sans-serif';
+        ctx.fillText(curSec.toFixed(1) + ' / ' + st.sec.toFixed(1) + ' s', rx + 14, cylY + 56);
+
+        ctx.fillStyle = P.ink;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText('① 단면적 A = π × ' + s.r.toFixed(2) + '²', rx + 14, cylY + 92);
+        ctx.fillText('   = ' + (Math.PI * s.r * s.r).toFixed(2) + ' cm²', rx + 14, cylY + 110);
+        ctx.fillText('② 부피 V = A × ' + st.height + ' cm', rx + 14, cylY + 138);
+        ctx.fillText('   = ' + s.volMl.toFixed(1) + ' mL (' + s.volL.toFixed(3) + ' L)', rx + 14, cylY + 156);
+        ctx.fillStyle = P.accent;
+        ctx.fillText('③ 유량 Q = ' + s.volL.toFixed(3) + ' ÷ (' + st.sec + '/60)', rx + 14, cylY + 186);
+        ctx.font = 'bold 16px NanumGothic, sans-serif';
+        ctx.fillText('   = ' + s.qLmin.toFixed(2) + ' L/min', rx + 14, cylY + 208);
+      }
+
+      function frame(now) {
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        if (st.tab === 'loq') drawLOQ(ctx, w, h, now);
+        else drawSoap(ctx, w, h, now);
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('tab-loq').addEventListener('click', function () { st.tab = 'loq'; updateUI(); });
+      document.getElementById('tab-soap').addEventListener('click', function () { st.tab = 'soap'; updateUI(); });
+
+      document.getElementById('sl-loq').addEventListener('input', function (e) { st.loq = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-cppm').addEventListener('input', function (e) { st.cppm = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-q').addEventListener('input', function (e) { st.q = parseFloat(e.target.value); updateUI(); });
+
+      document.getElementById('sl-diam').addEventListener('input', function (e) { st.diam = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-height').addEventListener('input', function (e) { st.height = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-sec').addEventListener('input', function (e) { st.sec = parseInt(e.target.value, 10); updateUI(); });
+
+      document.getElementById('pre-tol50').addEventListener('click', function () {
+        st.loq = 0.5; st.cppm = 50; st.q = 0.2;
+        document.getElementById('sl-loq').value = '0.5';
+        document.getElementById('sl-cppm').value = '50';
+        document.getElementById('sl-q').value = '0.2';
+        updateUI();
+      });
+      document.getElementById('pre-oel10').addEventListener('click', function () {
+        st.loq = 0.5; st.cppm = 10; st.q = 0.15;
+        document.getElementById('sl-loq').value = '0.5';
+        document.getElementById('sl-cppm').value = '10';
+        document.getElementById('sl-q').value = '0.15';
+        updateUI();
+      });
+      document.getElementById('pre-cyl').addEventListener('click', function () {
+        st.diam = 4.0; st.height = 30; st.sec = 10;
+        document.getElementById('sl-diam').value = '4';
+        document.getElementById('sl-height').value = '30';
+        document.getElementById('sl-sec').value = '10';
+        updateUI();
+      });
+      document.getElementById('pre-bur').addEventListener('click', function () {
+        // V = 1000 mL -> D = 6.5 cm (r=3.25), h = 30 cm => ~995.5 mL, t=28s -> 2.13~2.14 L/min
+        st.diam = 6.5; st.height = 30; st.sec = 28;
+        document.getElementById('sl-diam').value = '6.5';
+        document.getElementById('sl-height').value = '30';
+        document.getElementById('sl-sec').value = '28';
+        updateUI();
+      });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+        if (term === 'soap') { st.tab = 'soap'; updateUI(); }
+        else if (term === 'tmin' || term === 'loq') { st.tab = 'loq'; updateUI(); }
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

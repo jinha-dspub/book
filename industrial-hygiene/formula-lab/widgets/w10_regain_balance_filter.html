@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w10 확대관 정압회복 · 정압평형 · 백필터 · 재순환 외기비 실험실</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span id="stage-title">① 확대관 정압회복: 점진 vs 급확대관 동압→정압 전환 막대</span>
+        <span class="embed-badge">2-Tab Energy & Lever Lab</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="확대관 정압회복과 재순환 외기 혼합비 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="control-group">
+        <div class="control-label"><span>실험 탭 선택</span></div>
+        <div class="toggle-row">
+          <button type="button" class="chip-btn active" id="tab-regain">① 확대관 정압회복</button>
+          <button type="button" class="chip-btn" id="tab-recirc">② 재순환 외기비 지렛대</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-box is-ok">
+          <div class="kpi-label" id="kpi-1-lbl">정압회복량 (VP₁−VP₂)(1−ζ)</div>
+          <div class="kpi-value" id="kpi-1-val">7.2 mmH₂O</div>
+        </div>
+        <div class="kpi-box is-danger">
+          <div class="kpi-label" id="kpi-2-lbl">확대 압력손실 ζ(VP₁−VP₂)</div>
+          <div class="kpi-value" id="kpi-2-val">2.8 mmH₂O</div>
+        </div>
+        <div class="kpi-box is-accent">
+          <div class="kpi-label" id="kpi-3-lbl">합류점 보정유량 Q'</div>
+          <div class="kpi-value" id="kpi-3-val">170.3 m³/min</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label" id="kpi-4-lbl">백필터 여과속도 Vf</div>
+          <div class="kpi-value" id="kpi-4-val">33.5 cm/s</div>
+        </div>
+      </div>
+
+      <!-- Tab 1 Controls: Expansion Regain -->
+      <div id="panel-regain">
+        <div class="control-group">
+          <div class="control-label"><span>확대관 형식 (손실계수 ζ / 회복계수 R=1−ζ)</span></div>
+          <div class="toggle-row">
+            <button type="button" class="chip-btn active" id="exp-grad">점진 확대 (ζ=0.28, R=0.72)</button>
+            <button type="button" class="chip-btn" id="exp-steep">중간 확대 (ζ=0.55)</button>
+            <button type="button" class="chip-btn" id="exp-abrupt">급확대관 (ζ=0.90)</button>
+          </div>
+        </div>
+
+        <div class="control-group" style="margin-top:6px;">
+          <div class="control-label">
+            <span>입구 동압 VP₁ (출구 VP₂ = 20 고정)</span>
+            <span class="control-val" id="val-vp1">30.0 mmH₂O (ΔVP = 10.0)</span>
+          </div>
+          <input type="range" id="sl-vp1" min="22" max="50" step="1" value="30">
+        </div>
+
+        <div class="control-group" style="margin-top:6px;">
+          <div class="control-label">
+            <span>압력손실계수 ζ (회복계수 = 1 − ζ)</span>
+            <span class="control-val" id="val-zeta">0.28 (회복 72%)</span>
+          </div>
+          <input type="range" id="sl-zeta" min="0.10" max="1.00" step="0.02" value="0.28">
+        </div>
+      </div>
+
+      <!-- Tab 2 Controls: Recirculation Lever -->
+      <div id="panel-recirc" style="display:none;">
+        <div class="control-group">
+          <div class="control-label">
+            <span>외기 CO₂ 농도 C외 (ppm)</span>
+            <span class="control-val" id="val-cout">330 ppm</span>
+          </div>
+          <input type="range" id="sl-cout" min="300" max="450" step="10" value="330">
+        </div>
+
+        <div class="control-group" style="margin-top:6px;">
+          <div class="control-label">
+            <span>재순환 공기 농도 C재 (ppm)</span>
+            <span class="control-val" id="val-crec">800 ppm</span>
+          </div>
+          <input type="range" id="sl-crec" min="600" max="1500" step="20" value="800">
+        </div>
+
+        <div class="control-group" style="margin-top:6px;">
+          <div class="control-label">
+            <span>혼합 급기 농도 C급 (지렛대 받침점)</span>
+            <span class="control-val" id="val-csup">700 ppm</span>
+          </div>
+          <input type="range" id="sl-csup" min="350" max="1450" step="10" value="700">
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>기출 프리셋</span></div>
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-2021">2021 기출 (회복 7.2 / 손실 2.8)</button>
+          <button type="button" class="chip-btn" id="pre-abrupt">급확대관 (회복 거의 없음)</button>
+          <button type="button" class="chip-btn" id="pre-recirc2004">2004 기출 (외기비 21.3%)</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        확대관에서 유속이 줄어들며 남는 동압(VP₁−VP₂)은 정압회복(1−ζ)과 압력손실(ζ)로 나뉩니다. 점진 확대일수록 정압을 많이 되찾습니다!
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        tab: 'regain', // 'regain' | 'recirc'
+        vp1: 30.0,
+        vp2: 20.0,
+        zeta: 0.28,
+        cOut: 330,
+        cRec: 800,
+        cSup: 700,
+        litTerm: null
+      };
+
+      const regainSp = new window.IHPhysics.SpringValue(7.2, 85, 12);
+      const lossSp = new window.IHPhysics.SpringValue(2.8, 85, 12);
+      const oaSp = new window.IHPhysics.SpringValue(21.3, 85, 12);
+
+      const tabRegain = document.getElementById('tab-regain');
+      const tabRecirc = document.getElementById('tab-recirc');
+      const panelRegain = document.getElementById('panel-regain');
+      const panelRecirc = document.getElementById('panel-recirc');
+
+      function computeRegain() {
+        const dvp = Math.max(0.1, st.vp1 - st.vp2);
+        const regain = dvp * (1 - st.zeta);
+        const loss = dvp * st.zeta;
+        return { dvp, regain, loss };
+      }
+
+      function computeRecirc() {
+        const clampedSup = Math.max(st.cOut, Math.min(st.cRec, st.cSup));
+        const span = Math.max(1, st.cRec - st.cOut);
+        const oaPct = ((st.cRec - clampedSup) / span) * 100;
+        const recPct = 100 - oaPct;
+        return { clampedSup, span, oaPct, recPct };
+      }
+
+      function updateUI() {
+        tabRegain.classList.toggle('active', st.tab === 'regain');
+        tabRecirc.classList.toggle('active', st.tab === 'recirc');
+        panelRegain.style.display = st.tab === 'regain' ? '' : 'none';
+        panelRecirc.style.display = st.tab === 'recirc' ? '' : 'none';
+
+        const r = computeRegain();
+        const rc = computeRecirc();
+        regainSp.setTarget(r.regain);
+        lossSp.setTarget(r.loss);
+        oaSp.setTarget(rc.oaPct);
+
+        if (st.tab === 'regain') {
+          document.getElementById('stage-title').textContent =
+            '① 확대관 정압회복: (VP₁−VP₂)(1−ζ) vs 압력손실 ζ(VP₁−VP₂)';
+          document.getElementById('val-vp1').textContent =
+            st.vp1.toFixed(1) + ' mmH₂O (ΔVP = ' + r.dvp.toFixed(1) + ')';
+          document.getElementById('val-zeta').textContent =
+            st.zeta.toFixed(2) + ' (회복계수 ' + Math.round((1 - st.zeta) * 100) + '%)';
+
+          document.getElementById('kpi-1-lbl').textContent = '정압회복량 (VP₁−VP₂)(1−ζ)';
+          document.getElementById('kpi-1-val').textContent = r.regain.toFixed(2) + ' mmH₂O';
+          document.getElementById('kpi-2-lbl').textContent = '확대 압력손실 ζ(VP₁−VP₂)';
+          document.getElementById('kpi-2-val').textContent = r.loss.toFixed(2) + ' mmH₂O';
+          document.getElementById('kpi-3-lbl').textContent = '합류평형 Q\'=160√(34/30)';
+          document.getElementById('kpi-3-val').textContent = '170.3 m³/min';
+          document.getElementById('kpi-4-lbl').textContent = '백필터 Vf = Q/(πDHn)';
+          document.getElementById('kpi-4-val').textContent = '33.5 cm/s';
+
+          document.getElementById('exp-grad').classList.toggle('active', st.zeta <= 0.35);
+          document.getElementById('exp-steep').classList.toggle('active', st.zeta > 0.35 && st.zeta < 0.75);
+          document.getElementById('exp-abrupt').classList.toggle('active', st.zeta >= 0.75);
+
+          document.getElementById('insight-note').textContent =
+            '동압 감소분 ΔVP = ' + r.dvp.toFixed(1) + ' mmH₂O 중 ' + r.regain.toFixed(2) +
+            ' mmH₂O는 정압으로 회복되고, ' + r.loss.toFixed(2) + ' mmH₂O는 와류 손실로 사라집니다. 합류점 정압차 5~20%는 낮은 관 유량을 Q√(SP높/SP낮)로 높입니다.';
+        } else {
+          document.getElementById('stage-title').textContent =
+            '② 재순환 외기 혼합비 내분점 지렛대: %외기 = (C재 − C급) / (C재 − C외) × 100';
+          document.getElementById('val-cout').textContent = st.cOut + ' ppm';
+          document.getElementById('val-crec').textContent = st.cRec + ' ppm';
+          document.getElementById('val-csup').textContent = rc.clampedSup + ' ppm';
+
+          document.getElementById('kpi-1-lbl').textContent = '외기 포함비 (%외기)';
+          document.getElementById('kpi-1-val').textContent = rc.oaPct.toFixed(1) + ' %';
+          document.getElementById('kpi-2-lbl').textContent = '재순환 공기비 (%재순환)';
+          document.getElementById('kpi-2-val').textContent = rc.recPct.toFixed(1) + ' %';
+          document.getElementById('kpi-3-lbl').textContent = '분자 (C재 − C급)';
+          document.getElementById('kpi-3-val').textContent = (st.cRec - rc.clampedSup) + ' ppm';
+          document.getElementById('kpi-4-lbl').textContent = '분모 (C재 − C외)';
+          document.getElementById('kpi-4-val').textContent = rc.span + ' ppm';
+
+          document.getElementById('insight-note').textContent =
+            '지렛대(내분점) 원리! 급기 농도(C급=' + rc.clampedSup + ' ppm)가 재순환(C재=' + st.cRec +
+            ') 쪽에 가까울수록 외기 비율은 작아집니다 → 외기비 = (' + st.cRec + '−' + rc.clampedSup + ')/(' + st.cRec + '−' + st.cOut + ') = ' + rc.oaPct.toFixed(1) + '%.';
+        }
+      }
+
+      function drawRegainScene(ctx, w, h) {
+        const cy = h * 0.27;
+        const h1 = 26;
+        const h2 = 54;
+        const xL = 24;
+        const xMid1 = w * 0.36;
+        const transLen = st.zeta >= 0.75 ? 4 : (st.zeta > 0.35 ? 36 : 92);
+        const xMid2 = xMid1 + transLen;
+        const xR = w - 24;
+
+        // Duct shape
+        ctx.beginPath();
+        ctx.moveTo(xL, cy - h1);
+        ctx.lineTo(xMid1, cy - h1);
+        ctx.lineTo(xMid2, cy - h2);
+        ctx.lineTo(xR, cy - h2);
+        ctx.lineTo(xR, cy + h2);
+        ctx.lineTo(xMid2, cy + h2);
+        ctx.lineTo(xMid1, cy + h1);
+        ctx.lineTo(xL, cy + h1);
+        ctx.closePath();
+        ctx.fillStyle = P.tint;
+        ctx.fill();
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 2.8;
+        ctx.stroke();
+
+        // Eddy zones in abrupt expansion
+        if (st.zeta > 0.35) {
+          const eddyAlpha = Math.min(0.45, (st.zeta - 0.2) * 0.55);
+          ctx.fillStyle = 'rgba(180, 84, 78, ' + eddyAlpha.toFixed(2) + ')';
+          ctx.fillRect(xMid1 + 4, cy - h2 + 3, Math.min(90, xR - xMid1 - 12), h2 - h1 - 4);
+          ctx.fillRect(xMid1 + 4, cy + h1 + 1, Math.min(90, xR - xMid1 - 12), h2 - h1 - 4);
+          ctx.font = 'bold 11px NanumGothic, sans-serif';
+          ctx.fillStyle = P.danger;
+          ctx.fillText('확대 와류 손실 (ζ=' + st.zeta.toFixed(2) + ')', xMid2 + 8, cy - h2 + 16);
+        } else {
+          ctx.font = 'bold 11px NanumGothic, sans-serif';
+          ctx.fillStyle = P.ok;
+          ctx.fillText('완만한 확대 → 정압 회복 극대화!', xMid2 + 6, cy - h2 + 16);
+        }
+
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('입구 VP₁ = ' + st.vp1.toFixed(0), xL + 6, cy + 4);
+        ctx.fillText('출구 VP₂ = ' + st.vp2.toFixed(0), xR - 88, cy + 4);
+
+        // Energy Conversion Stacked Bars
+        const boxY = h * 0.54;
+        const boxH = h - boxY - 12;
+        ctx.fillStyle = P.surface;
+        ctx.strokeStyle = P.grid;
+        ctx.lineWidth = 1.2;
+        ctx.fillRect(14, boxY, w - 28, boxH);
+        ctx.strokeRect(14, boxY, w - 28, boxH);
+
+        const maxVP = Math.max(35, st.vp1);
+        const bx = 110;
+        const bw = Math.max(100, w - bx - 30);
+
+        // Row 1: Before expansion (VP1)
+        const y1 = boxY + 28;
+        const w1 = (st.vp1 / maxVP) * bw;
+        ctx.font = 'bold 11.5px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('입구 동압 VP₁', 22, y1 + 16);
+        ctx.fillStyle = P.navyMid;
+        ctx.fillRect(bx, y1, w1, 22);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillText(st.vp1.toFixed(1) + ' mmH₂O', bx + 8, y1 + 15);
+
+        // Row 2: After expansion (VP2 + Regain + Loss)
+        const y2 = boxY + 66;
+        const wVp2 = (st.vp2 / maxVP) * bw;
+        const wReg = (Math.max(0, regainSp.value) / maxVP) * bw;
+        const wLoss = (Math.max(0, lossSp.value) / maxVP) * bw;
+
+        ctx.fillStyle = P.navy;
+        ctx.fillText('출구 에너지 분배', 22, y2 + 16);
+
+        ctx.fillStyle = P.navy4;
+        ctx.fillRect(bx, y2, wVp2, 22);
+        ctx.fillStyle = (st.litTerm === 'regain') ? P.accent : P.ok;
+        ctx.fillRect(bx + wVp2, y2, wReg, 22);
+        ctx.fillStyle = (st.litTerm === 'zeta') ? P.accent : P.danger;
+        ctx.fillRect(bx + wVp2 + wReg, y2, wLoss, 22);
+
+        ctx.font = 'bold 10.5px NanumGothic, sans-serif';
+        ctx.fillStyle = '#FFFFFF';
+        if (wVp2 > 42) ctx.fillText('VP₂ ' + st.vp2.toFixed(0), bx + 6, y2 + 15);
+        if (wReg > 46) ctx.fillText('회복 ' + regainSp.value.toFixed(1), bx + wVp2 + 4, y2 + 15);
+        if (wLoss > 42) ctx.fillText('손실 ' + lossSp.value.toFixed(1), bx + wVp2 + wReg + 4, y2 + 15);
+
+        // Legend
+        ctx.font = '11px NanumGothic, sans-serif';
+        ctx.fillStyle = P.ok;
+        ctx.fillText('■ 정압회복: ' + regainSp.value.toFixed(2) + ' mmH₂O', bx, y2 + 39);
+        ctx.fillStyle = P.danger;
+        ctx.fillText('■ 압력손실: ' + lossSp.value.toFixed(2) + ' mmH₂O', bx + 155, y2 + 39);
+      }
+
+      function drawRecircScene(ctx, w, h) {
+        const rc = computeRecirc();
+        const padL = 48;
+        const padR = 48;
+        const barY = h * 0.44;
+        const barW = w - padL - padR;
+
+        // Lever bar representing C_out (left) -> C_rec (right)
+        const frac = (rc.clampedSup - st.cOut) / rc.span; // 0 at C_out, 1 at C_rec
+        const fulcX = padL + frac * barW;
+
+        // Title
+        ctx.font = 'bold 13px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('혼합 농도 내분점 지렛대 (역비례 원리: 가까운 쪽 비율이 더 큼!)', 18, 28);
+
+        // Left arm (length = C급 - C외 -> proportional to Recirc %)
+        ctx.fillStyle = P.navy4;
+        ctx.fillRect(padL, barY - 8, fulcX - padL, 16);
+        // Right arm (length = C재 - C급 -> proportional to Fresh OA %)
+        ctx.fillStyle = (st.litTerm === 'recirc') ? P.accent : P.ok;
+        ctx.fillRect(fulcX, barY - 8, padL + barW - fulcX, 16);
+
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(padL, barY - 8, barW, 16);
+
+        // Fulcrum triangle at C_sup
+        ctx.beginPath();
+        ctx.moveTo(fulcX, barY + 8);
+        ctx.lineTo(fulcX - 16, barY + 34);
+        ctx.lineTo(fulcX + 16, barY + 34);
+        ctx.closePath();
+        ctx.fillStyle = P.accent;
+        ctx.fill();
+
+        // Endpoints
+        ctx.beginPath();
+        ctx.arc(padL, barY, 7, 0, Math.PI * 2);
+        ctx.fillStyle = P.ok;
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(padL + barW, barY, 7, 0, Math.PI * 2);
+        ctx.fillStyle = P.danger;
+        ctx.fill();
+
+        // Endpoint labels
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = P.ok;
+        ctx.fillText('외기 C외', padL, barY - 26);
+        ctx.fillText(st.cOut + ' ppm', padL, barY - 12);
+
+        ctx.fillStyle = P.danger;
+        ctx.fillText('재순환 C재', padL + barW, barY - 26);
+        ctx.fillText(st.cRec + ' ppm', padL + barW, barY - 12);
+
+        ctx.fillStyle = P.accent;
+        ctx.fillText('혼합 급기 C급 = ' + rc.clampedSup + ' ppm', fulcX, barY + 52);
+
+        // Arm distance labels
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        if (fulcX - padL > 72) {
+          ctx.fillText('재순환비 ' + rc.recPct.toFixed(1) + '%', (padL + fulcX) / 2, barY - 16);
+        }
+        ctx.fillStyle = P.ok;
+        if (padL + barW - fulcX > 72) {
+          ctx.fillText('외기비 ' + rc.oaPct.toFixed(1) + '%', (fulcX + padL + barW) / 2, barY - 16);
+        }
+
+        // Visual Mixing Tank Bar at bottom
+        const tankY = h * 0.72;
+        const tankW = w - 60;
+        const oaW = (Math.max(0, oaSp.value) / 100) * tankW;
+        ctx.fillStyle = P.ok;
+        ctx.fillRect(30, tankY, oaW, 28);
+        ctx.fillStyle = P.navyMid;
+        ctx.fillRect(30 + oaW, tankY, tankW - oaW, 28);
+        ctx.strokeStyle = P.navy;
+        ctx.strokeRect(30, tankY, tankW, 28);
+
+        ctx.fillStyle = '#FFFFFF';
+        if (oaW > 64) ctx.fillText('외기 ' + oaSp.value.toFixed(1) + '%', 30 + oaW / 2, tankY + 18);
+        if (tankW - oaW > 74) ctx.fillText('재순환 ' + (100 - oaSp.value).toFixed(1) + '%', 30 + oaW + (tankW - oaW) / 2, tankY + 18);
+        ctx.textAlign = 'left';
+      }
+
+      let lastTime = performance.now();
+      function frame(now) {
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        regainSp.step(dt);
+        lossSp.step(dt);
+        oaSp.step(dt);
+
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        if (st.tab === 'regain') drawRegainScene(ctx, w, h);
+        else drawRecircScene(ctx, w, h);
+
+        requestAnimationFrame(frame);
+      }
+
+      tabRegain.addEventListener('click', function () { st.tab = 'regain'; updateUI(); });
+      tabRecirc.addEventListener('click', function () { st.tab = 'recirc'; updateUI(); });
+
+      document.getElementById('exp-grad').addEventListener('click', function () {
+        st.zeta = 0.28; document.getElementById('sl-zeta').value = '0.28'; updateUI();
+      });
+      document.getElementById('exp-steep').addEventListener('click', function () {
+        st.zeta = 0.55; document.getElementById('sl-zeta').value = '0.55'; updateUI();
+      });
+      document.getElementById('exp-abrupt').addEventListener('click', function () {
+        st.zeta = 0.90; document.getElementById('sl-zeta').value = '0.90'; updateUI();
+      });
+
+      document.getElementById('sl-vp1').addEventListener('input', function (e) {
+        st.vp1 = parseFloat(e.target.value); updateUI();
+      });
+      document.getElementById('sl-zeta').addEventListener('input', function (e) {
+        st.zeta = parseFloat(e.target.value); updateUI();
+      });
+      document.getElementById('sl-cout').addEventListener('input', function (e) {
+        st.cOut = parseInt(e.target.value, 10); updateUI();
+      });
+      document.getElementById('sl-crec').addEventListener('input', function (e) {
+        st.cRec = parseInt(e.target.value, 10); updateUI();
+      });
+      document.getElementById('sl-csup').addEventListener('input', function (e) {
+        st.cSup = parseInt(e.target.value, 10); updateUI();
+      });
+
+      document.getElementById('pre-2021').addEventListener('click', function () {
+        st.tab = 'regain'; st.vp1 = 30; st.zeta = 0.28;
+        document.getElementById('sl-vp1').value = '30';
+        document.getElementById('sl-zeta').value = '0.28';
+        updateUI();
+      });
+      document.getElementById('pre-abrupt').addEventListener('click', function () {
+        st.tab = 'regain'; st.vp1 = 30; st.zeta = 0.92;
+        document.getElementById('sl-vp1').value = '30';
+        document.getElementById('sl-zeta').value = '0.92';
+        updateUI();
+      });
+      document.getElementById('pre-recirc2004').addEventListener('click', function () {
+        st.tab = 'recirc'; st.cOut = 330; st.cRec = 800; st.cSup = 700;
+        document.getElementById('sl-cout').value = '330';
+        document.getElementById('sl-crec').value = '800';
+        document.getElementById('sl-csup').value = '700';
+        updateUI();
+      });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+        if (term === 'recirc') { st.tab = 'recirc'; updateUI(); }
+        else if (term === 'regain' || term === 'zeta') { st.tab = 'regain'; updateUI(); }
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

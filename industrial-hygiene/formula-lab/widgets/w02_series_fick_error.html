@@ -1,0 +1,601 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w02 직렬 포집효율 · 수동식 Fick 확산 · 누적오차 3탭 실험실</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span id="canvas-title">① 2단 직렬 임핀저 통과율 시뮬레이션: η_총 = 1 − (1−η₁)(1−η₂)</span>
+        <span class="embed-badge">3-Tab Measure Lab</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="직렬 포집효율 Fick 확산 누적오차 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="toggle-row">
+        <button type="button" class="chip-btn accent active" id="tab-series">① 직렬효율</button>
+        <button type="button" class="chip-btn" id="tab-fick">② Fick 확산</button>
+        <button type="button" class="chip-btn" id="tab-err">③ 누적오차</button>
+      </div>
+
+      <!-- TAB 1: Series Collection -->
+      <div id="panel-series">
+        <div class="kpi-grid">
+          <div class="kpi-box is-ok">
+            <div class="kpi-label">총 포집효율 η_총</div>
+            <div class="kpi-value" id="kpi-eta-tot">99.0%</div>
+          </div>
+          <div class="kpi-box is-danger">
+            <div class="kpi-label">최종 통과율 (누출)</div>
+            <div class="kpi-value" id="kpi-eta-pass">1.0%</div>
+          </div>
+        </div>
+
+        <div class="control-group" style="margin-top:8px">
+          <div class="control-label">
+            <span>1단 임핀저 효율 η₁</span>
+            <span class="control-val" id="v-e1">90% (통과 10%)</span>
+          </div>
+          <input type="range" id="sl-e1" min="20" max="99" step="1" value="90">
+        </div>
+
+        <div class="control-group">
+          <div class="control-label">
+            <span>2단 임핀저 효율 η₂</span>
+            <span class="control-val" id="v-e2">90% (통과 10%)</span>
+          </div>
+          <input type="range" id="sl-e2" min="20" max="99" step="1" value="90">
+        </div>
+
+        <div class="control-group">
+          <div class="control-label"><span>기출 프리셋</span></div>
+          <div class="preset-row">
+            <button type="button" class="chip-btn" id="pre-9090">산기10: 90% + 90%</button>
+            <button type="button" class="chip-btn" id="pre-7095">기사07: 70% + 95%</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: Passive Fick Diffusion -->
+      <div id="panel-fick" style="display:none">
+        <div class="kpi-grid">
+          <div class="kpi-box is-accent">
+            <div class="kpi-label">채취속도 Qe = DA/L</div>
+            <div class="kpi-value" id="kpi-qe">24.0 mL/min</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">초당 확산률 (cm³/s)</div>
+            <div class="kpi-value" id="kpi-qes">0.400</div>
+          </div>
+        </div>
+
+        <div class="control-group" style="margin-top:8px">
+          <div class="control-label">
+            <span>확산계수 D (cm²/s)</span>
+            <span class="control-val" id="v-d">0.08 cm²/s</span>
+          </div>
+          <input type="range" id="sl-d" min="0.02" max="0.20" step="0.01" value="0.08">
+        </div>
+
+        <div class="control-group">
+          <div class="control-label">
+            <span>확산 개구면적 A (cm²)</span>
+            <span class="control-val" id="v-a">5.0 cm²</span>
+          </div>
+          <input type="range" id="sl-a" min="1" max="12" step="0.5" value="5">
+        </div>
+
+        <div class="control-group">
+          <div class="control-label">
+            <span>확산 경로길이 L (cm)</span>
+            <span class="control-val" id="v-l">1.0 cm</span>
+          </div>
+          <input type="range" id="sl-l" min="0.4" max="3.0" step="0.1" value="1.0">
+        </div>
+      </div>
+
+      <!-- TAB 3: Cumulative Error -->
+      <div id="panel-err" style="display:none">
+        <div class="kpi-grid">
+          <div class="kpi-box is-ok">
+            <div class="kpi-label">누적오차 √(ΣEᵢ²)</div>
+            <div class="kpi-value" id="kpi-rss">18.4%</div>
+          </div>
+          <div class="kpi-box is-danger">
+            <div class="kpi-label">단순합 함정 (ΣEᵢ)</div>
+            <div class="kpi-value" id="kpi-sum">32.0%</div>
+          </div>
+        </div>
+
+        <div class="control-group" style="margin-top:8px">
+          <div class="control-label">
+            <span>유량 E₁ · 시간 E₂</span>
+            <span class="control-val" id="v-err12">15% · 3%</span>
+          </div>
+          <input type="range" id="sl-err1" min="1" max="25" step="1" value="15">
+          <input type="range" id="sl-err2" min="1" max="15" step="1" value="3">
+        </div>
+
+        <div class="control-group">
+          <div class="control-label">
+            <span>회수율 E₃ · 분석 E₄</span>
+            <span class="control-val" id="v-err34">5% · 9%</span>
+          </div>
+          <input type="range" id="sl-err3" min="1" max="15" step="1" value="5">
+          <input type="range" id="sl-err4" min="1" max="15" step="1" value="9">
+        </div>
+
+        <div class="control-group">
+          <div class="control-label"><span>기출 프리셋</span></div>
+          <div class="preset-row">
+            <button type="button" class="chip-btn" id="pre-err18">산기18: 15·3·5·9%</button>
+            <button type="button" class="chip-btn" id="pre-err22">기사22: 18·3·9·5%</button>
+            <button type="button" class="chip-btn" id="pre-err12">기사12: 8·2·6·3%</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        1단에서 90% 포집 → 남은 10% 중 2단에서 다시 90% 포집 → 최종 통과 1.0%, 총효율 99.0%!
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+
+      const st = {
+        tab: 'series', // 'series' | 'fick' | 'err'
+        e1: 90, e2: 90,
+        D: 0.08, A: 5.0, L: 1.0,
+        err1: 15, err2: 3, err3: 5, err4: 9,
+        litTerm: null
+      };
+
+      // Particles for series impinger & Fick diffusion
+      const pts = [];
+      for (let i = 0; i < 60; i++) {
+        pts.push({ t: Math.random(), y: Math.random(), seed: Math.random(), spd: 0.22 + Math.random() * 0.14 });
+      }
+
+      function updateUI() {
+        document.getElementById('panel-series').style.display = st.tab === 'series' ? 'block' : 'none';
+        document.getElementById('panel-fick').style.display = st.tab === 'fick' ? 'block' : 'none';
+        document.getElementById('panel-err').style.display = st.tab === 'err' ? 'block' : 'none';
+
+        document.getElementById('tab-series').classList.toggle('active', st.tab === 'series');
+        document.getElementById('tab-fick').classList.toggle('active', st.tab === 'fick');
+        document.getElementById('tab-err').classList.toggle('active', st.tab === 'err');
+
+        const titles = {
+          series: '① 2단 직렬 임핀저 통과율: η_총 = 1 − (1−η₁)(1−η₂)',
+          fick: '② 수동식 확산포집기 Fick 제1법칙: Qe = D · A / L',
+          err: '③ 독립 오차전파 (피타고라스 합): E_총 = √(E₁² + E₂² + E₃² + E₄²)'
+        };
+        document.getElementById('canvas-title').textContent = titles[st.tab];
+
+        const p1 = 1 - st.e1 / 100;
+        const p2 = 1 - st.e2 / 100;
+        const passTot = p1 * p2 * 100;
+        const etaTot = 100 - passTot;
+        document.getElementById('v-e1').textContent = st.e1 + '% (통과 ' + (100 - st.e1) + '%)';
+        document.getElementById('v-e2').textContent = st.e2 + '% (통과 ' + (100 - st.e2) + '%)';
+        document.getElementById('kpi-eta-tot').textContent = etaTot.toFixed(1) + '%';
+        document.getElementById('kpi-eta-pass').textContent = passTot.toFixed(1) + '%';
+
+        const qes = (st.D * st.A) / st.L;
+        const qe = qes * 60;
+        document.getElementById('v-d').textContent = st.D.toFixed(2) + ' cm²/s';
+        document.getElementById('v-a').textContent = st.A.toFixed(1) + ' cm²';
+        document.getElementById('v-l').textContent = st.L.toFixed(1) + ' cm';
+        document.getElementById('kpi-qe').textContent = qe.toFixed(1) + ' mL/min';
+        document.getElementById('kpi-qes').textContent = qes.toFixed(3);
+
+        const rss = Math.sqrt(st.err1 * st.err1 + st.err2 * st.err2 + st.err3 * st.err3 + st.err4 * st.err4);
+        const ssum = st.err1 + st.err2 + st.err3 + st.err4;
+        document.getElementById('v-err12').textContent = st.err1 + '% · ' + st.err2 + '%';
+        document.getElementById('v-err34').textContent = st.err3 + '% · ' + st.err4 + '%';
+        document.getElementById('kpi-rss').textContent = rss.toFixed(1) + '%';
+        document.getElementById('kpi-sum').textContent = ssum.toFixed(1) + '%';
+
+        const note = document.getElementById('insight-note');
+        if (st.tab === 'series') {
+          note.textContent =
+            '1단 통과율 ' + (100 - st.e1) + '% × 2단 통과율 ' + (100 - st.e2) + '% = 최종 통과율 ' + passTot.toFixed(2) + '% → 총 포집효율 = ' + etaTot.toFixed(2) + '%!';
+        } else if (st.tab === 'fick') {
+          note.textContent =
+            '개구면적 A가 넓거나 확산거리 L이 짧을수록 채취속도 Qe = ' + qe.toFixed(1) + ' mL/min이 빨라집니다. 기류가 0이면 결핍현상 주의!';
+        } else {
+          note.textContent =
+            '단순합(' + ssum + '%)이 아니라 직교 제곱합 √(' + st.err1 + '²+' + st.err2 + '²+' + st.err3 + '²+' + st.err4 + '²) = ' + rss.toFixed(1) + '%! 가장 큰 단일 오차가 전체를 지배합니다.';
+        }
+      }
+
+      function drawSeries(ctx, w, h, dt) {
+        const pad = 18;
+        const p1 = 1 - st.e1 / 100;
+        const p2 = 1 - st.e2 / 100;
+        const passTot = p1 * p2;
+        const etaTot = 1 - passTot;
+
+        const impW = Math.min(130, (w - pad * 2 - 120) / 2);
+        const impH = h - 132;
+        const impY = pad + 34;
+        const imp1X = pad + 44;
+        const imp2X = w - pad - 44 - impW;
+
+        // Connecting ducts
+        ctx.strokeStyle = P.navyMid;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(pad, impY + 26);
+        ctx.lineTo(imp1X + impW * 0.3, impY + 26);
+        ctx.lineTo(imp1X + impW * 0.3, impY + impH - 22);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(imp1X + impW * 0.72, impY + 26);
+        ctx.lineTo(imp2X + impW * 0.3, impY + 26);
+        ctx.lineTo(imp2X + impW * 0.3, impY + impH - 22);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(imp2X + impW * 0.72, impY + 26);
+        ctx.lineTo(w - pad, impY + 26);
+        ctx.stroke();
+
+        // Draw 2 impinger vessels
+        [
+          { x: imp1X, title: '1단 임핀저', eta: st.e1, cap: st.e1 },
+          { x: imp2X, title: '2단 임핀저', eta: st.e2, cap: (100 - st.e1) * (st.e2 / 100) }
+        ].forEach(function (v) {
+          ctx.fillStyle = P.surface;
+          ctx.strokeStyle = st.litTerm === 'series' ? P.accent : P.navy;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.roundRect(v.x, impY, impW, impH, 10);
+          ctx.fill();
+          ctx.stroke();
+
+          // Absorbing liquid level
+          const liqH = impH * 0.56;
+          ctx.fillStyle = 'rgba(43, 106, 143, 0.22)';
+          ctx.fillRect(v.x + 2, impY + impH - liqH, impW - 4, liqH - 2);
+
+          ctx.textAlign = 'center';
+          ctx.fillStyle = P.navy;
+          ctx.font = 'bold 12px NanumGothic, sans-serif';
+          ctx.fillText(v.title, v.x + impW / 2, impY - 8);
+          ctx.fillStyle = P.navy;
+          ctx.font = 'bold 14px NanumGothic, sans-serif';
+          ctx.fillText('η = ' + v.eta + '%', v.x + impW / 2, impY + impH - liqH / 2);
+          ctx.fillStyle = P.ok;
+          ctx.font = '11px NanumGothic, sans-serif';
+          ctx.fillText('포집 ' + v.cap.toFixed(1) + '%', v.x + impW / 2, impY + impH - liqH / 2 + 18);
+          ctx.textAlign = 'left';
+        });
+
+        // Stream flow percentages
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('유입 100%', pad, impY + 14);
+        ctx.textAlign = 'center';
+        ctx.fillStyle = P.accent;
+        ctx.fillText('통과 ' + (100 - st.e1) + '%', (imp1X + impW + imp2X) / 2, impY + 16);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = P.danger;
+        ctx.fillText('배출 ' + (passTot * 100).toFixed(1) + '%', w - pad, impY + 14);
+        ctx.textAlign = 'left';
+
+        // Animate particles through 1st and 2nd stage
+        for (let i = 0; i < pts.length; i++) {
+          const p = pts[i];
+          p.t += p.spd * dt;
+          let maxT = 0.34;
+          if (p.seed < passTot) maxT = 1.0;
+          else if (p.seed < p1) maxT = 0.76;
+          if (p.t > maxT) p.t = 0;
+
+          const px = pad + p.t * (w - pad * 2);
+          const py = impY + 26 + Math.sin(p.t * 16 + i) * 7 + (p.t > 0.25 && p.t < 0.38 ? 42 : 0) + (p.t > 0.65 && p.t < 0.78 ? 42 : 0);
+          ctx.beginPath();
+          ctx.arc(px, py, 2.8, 0, Math.PI * 2);
+          ctx.fillStyle = p.t > 0.8 ? P.danger : P.accent;
+          ctx.fill();
+        }
+
+        // Bottom breakdown bar
+        const bY = impY + impH + 18;
+        const bW = w - pad * 2;
+        const c1W = bW * (st.e1 / 100);
+        const c2W = bW * (p1 * (st.e2 / 100));
+        const remW = bW - c1W - c2W;
+
+        ctx.fillStyle = P.navyMid;
+        ctx.fillRect(pad, bY, c1W, 20);
+        ctx.fillStyle = P.ok;
+        ctx.fillRect(pad + c1W, bY, c2W, 20);
+        ctx.fillStyle = P.danger;
+        ctx.fillRect(pad + c1W + c2W, bY, remW, 20);
+
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText(
+          '총 포집효율 = 1 − (' + p1.toFixed(2) + ' × ' + p2.toFixed(2) + ') = ' + (etaTot * 100).toFixed(2) + '%   |   최종 누출 = ' + (passTot * 100).toFixed(2) + '%',
+          pad,
+          bY + 38
+        );
+      }
+
+      function drawFick(ctx, w, h, dt) {
+        const pad = 20;
+        const qes = (st.D * st.A) / st.L;
+        const qe = qes * 60;
+
+        // Cross-section of passive badge: Left ambient air (C) -> Diffusion channel (height ~ A, length ~ L) -> Right sorbent bed (C0=0)
+        const chanH = Math.max(54, Math.min(h - 140, 26 + st.A * 14));
+        const chanW = Math.max(60, Math.min(w - 230, 52 + st.L * 78));
+        const cy = (h - 56) / 2 + 12;
+        const chanX = (w - chanW) / 2;
+        const chanY = cy - chanH / 2;
+
+        // Ambient air zone (Left)
+        ctx.fillStyle = 'rgba(43, 106, 143, 0.14)';
+        ctx.fillRect(pad, pad + 18, chanX - pad, h - pad * 2 - 72);
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText('작업장 공기', pad + 10, pad + 38);
+        ctx.fillStyle = P.navyMid;
+        ctx.fillText('농도 = C', pad + 10, pad + 56);
+
+        // Sorbent bed (Right)
+        const bedX = chanX + chanW;
+        ctx.fillStyle = '#2B3A46';
+        ctx.fillRect(bedX, chanY - 12, 34, chanH + 24);
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillText('흡착층', bedX + 40, cy - 4);
+        ctx.fillStyle = P.ok;
+        ctx.fillText('C₀ = 0', bedX + 40, cy + 14);
+
+        // Diffusion channel walls
+        ctx.fillStyle = P.surface;
+        ctx.fillRect(chanX, chanY, chanW, chanH);
+        ctx.strokeStyle = st.litTerm === 'fick' ? P.accent : P.navy;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(chanX, chanY);
+        ctx.lineTo(chanX + chanW, chanY);
+        ctx.moveTo(chanX, chanY + chanH);
+        ctx.lineTo(chanX + chanW, chanY + chanH);
+        ctx.stroke();
+
+        // Linear concentration gradient line inside channel
+        ctx.strokeStyle = P.accent;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(chanX + 4, chanY + 12);
+        ctx.lineTo(chanX + chanW - 4, chanY + chanH - 10);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Diffusing molecules inside channel (speed proportional to D/L)
+        const fluxSpd = Math.min(1.2, (st.D / st.L) * 4.5);
+        for (let i = 0; i < 38; i++) {
+          const p = pts[i];
+          p.t = (p.t + fluxSpd * dt * (0.4 + p.seed * 0.6)) % 1;
+          const px = chanX + p.t * chanW;
+          const py = chanY + 8 + p.y * (chanH - 16);
+          ctx.beginPath();
+          ctx.arc(px, py, 2.8, 0, Math.PI * 2);
+          ctx.fillStyle = P.accent;
+          ctx.globalAlpha = 1 - p.t * 0.72;
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        // Dimensions L and A
+        ctx.fillStyle = P.navy;
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText('확산거리 L = ' + st.L.toFixed(1) + ' cm', chanX + chanW / 2, chanY - 10);
+        ctx.fillText('개구면적 A = ' + st.A.toFixed(1) + ' cm²', chanX + chanW / 2, chanY + chanH + 18);
+        ctx.textAlign = 'left';
+
+        // Bottom strip
+        const bY = h - pad - 40;
+        ctx.fillStyle = P.tint;
+        ctx.strokeStyle = P.navy5;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(pad, bY, w - pad * 2, 36, 8);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText(
+          'Fick 채취율 Qe = D·A / L = (' + st.D.toFixed(2) + ' × ' + st.A.toFixed(1) + ') / ' + st.L.toFixed(1) + ' = ' + qes.toFixed(3) + ' cm³/s = ' + qe.toFixed(1) + ' mL/min',
+          pad + 12,
+          bY + 22
+        );
+      }
+
+      function drawErr(ctx, w, h) {
+        const pad = 18;
+        const errs = [
+          { lbl: '유량 E₁', v: st.err1, col: P.navy },
+          { lbl: '시간 E₂', v: st.err2, col: P.navyMid },
+          { lbl: '회수율 E₃', v: st.err3, col: P.navy3 },
+          { lbl: '분석 E₄', v: st.err4, col: P.accent }
+        ];
+        const rss = Math.sqrt(errs.reduce(function (a, e) { return a + e.v * e.v; }, 0));
+        const ssum = errs.reduce(function (a, e) { return a + e.v; }, 0);
+        const maxScale = Math.max(40, Math.ceil(ssum / 10) * 10);
+
+        // Top: Orthogonal staircase (Pythagorean geometry of independent errors)
+        const triBoxH = Math.min(160, h * 0.44);
+        ctx.fillStyle = P.surface;
+        ctx.strokeStyle = st.litTerm === 'err' ? P.accent : P.grid;
+        ctx.lineWidth = st.litTerm === 'err' ? 2 : 1.2;
+        ctx.beginPath();
+        ctx.roundRect(pad, pad, w - pad * 2, triBoxH, 10);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillText('독립 오차의 직교(피타고라스) 합성 — 단순 직선 합보다 항상 작다!', pad + 12, pad + 20);
+
+        // Draw 2D orthogonal visual: biggest error on X, sqrt(rest) on Y, hypotenuse = RSS
+        const ox = pad + 38;
+        const oy = pad + triBoxH - 22;
+        const pxPerPct = Math.min(9, (w - pad * 2 - 110) / Math.max(20, st.err1 + 10));
+        const restRss = Math.sqrt(st.err2 * st.err2 + st.err3 * st.err3 + st.err4 * st.err4);
+        const dx = st.err1 * pxPerPct;
+        const dy = Math.min(triBoxH - 54, restRss * pxPerPct);
+
+        // Horizontal leg E1
+        ctx.strokeStyle = P.navy;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(ox, oy);
+        ctx.lineTo(ox + dx, oy);
+        ctx.stroke();
+
+        // Vertical leg sqrt(E2^2+E3^2+E4^2)
+        ctx.strokeStyle = P.navyMid;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(ox + dx, oy);
+        ctx.lineTo(ox + dx, oy - dy);
+        ctx.stroke();
+
+        // Hypotenuse = Total RSS
+        ctx.strokeStyle = P.ok;
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.moveTo(ox, oy);
+        ctx.lineTo(ox + dx, oy - dy);
+        ctx.stroke();
+
+        ctx.fillStyle = P.navy;
+        ctx.font = 'bold 11px NanumGothic, sans-serif';
+        ctx.fillText('E₁=' + st.err1 + '%', ox + dx / 2 - 18, oy + 14);
+        ctx.fillStyle = P.navyMid;
+        ctx.fillText('기타 √(E₂²+E₃²+E₄²)=' + restRss.toFixed(1) + '%', ox + dx + 8, oy - dy / 2 + 4);
+        ctx.fillStyle = P.ok;
+        ctx.font = 'bold 13px NanumGothic, sans-serif';
+        ctx.fillText('빗변 = 누적오차 ' + rss.toFixed(1) + '%', ox + dx * 0.12, oy - dy * 0.62 - 6);
+
+        // Bottom: Bar comparison (individual -> RSS -> Wrong simple sum)
+        const listY = pad + triBoxH + 14;
+        const barX = pad + 112;
+        const barW = w - barX - pad - 54;
+        const rows = errs.concat([
+          { lbl: '✓ 누적오차 √ΣEᵢ²', v: rss, col: P.ok, bold: true },
+          { lbl: '✗ 단순합 ΣEᵢ (함정)', v: ssum, col: P.danger, bold: true }
+        ]);
+        const rowH = Math.min(24, (h - listY - pad) / rows.length);
+
+        rows.forEach(function (r, idx) {
+          const ry = listY + idx * rowH;
+          ctx.fillStyle = r.bold ? r.col : P.ink;
+          ctx.font = (r.bold ? 'bold ' : '') + '11px NanumGothic, sans-serif';
+          ctx.fillText(r.lbl, pad, ry + 13);
+
+          ctx.fillStyle = P.tint;
+          ctx.fillRect(barX, ry + 2, barW, 14);
+          ctx.fillStyle = r.col;
+          ctx.fillRect(barX, ry + 2, barW * Math.min(1, r.v / maxScale), 14);
+
+          ctx.fillStyle = P.navy;
+          ctx.font = 'bold 11px NanumGothic, sans-serif';
+          ctx.textAlign = 'right';
+          ctx.fillText(r.v.toFixed(1) + '%', w - pad, ry + 13);
+          ctx.textAlign = 'left';
+        });
+      }
+
+      let lastTime = performance.now();
+      function frame(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        if (st.tab === 'series') drawSeries(ctx, w, h, dt);
+        else if (st.tab === 'fick') drawFick(ctx, w, h, dt);
+        else drawErr(ctx, w, h);
+
+        requestAnimationFrame(frame);
+      }
+
+      document.getElementById('tab-series').addEventListener('click', function () { st.tab = 'series'; updateUI(); });
+      document.getElementById('tab-fick').addEventListener('click', function () { st.tab = 'fick'; updateUI(); });
+      document.getElementById('tab-err').addEventListener('click', function () { st.tab = 'err'; updateUI(); });
+
+      document.getElementById('sl-e1').addEventListener('input', function (e) { st.e1 = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-e2').addEventListener('input', function (e) { st.e2 = parseInt(e.target.value, 10); updateUI(); });
+
+      document.getElementById('sl-d').addEventListener('input', function (e) { st.D = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-a').addEventListener('input', function (e) { st.A = parseFloat(e.target.value); updateUI(); });
+      document.getElementById('sl-l').addEventListener('input', function (e) { st.L = parseFloat(e.target.value); updateUI(); });
+
+      document.getElementById('sl-err1').addEventListener('input', function (e) { st.err1 = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-err2').addEventListener('input', function (e) { st.err2 = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-err3').addEventListener('input', function (e) { st.err3 = parseInt(e.target.value, 10); updateUI(); });
+      document.getElementById('sl-err4').addEventListener('input', function (e) { st.err4 = parseInt(e.target.value, 10); updateUI(); });
+
+      document.getElementById('pre-9090').addEventListener('click', function () {
+        st.e1 = 90; st.e2 = 90;
+        document.getElementById('sl-e1').value = '90';
+        document.getElementById('sl-e2').value = '90';
+        updateUI();
+      });
+      document.getElementById('pre-7095').addEventListener('click', function () {
+        st.e1 = 70; st.e2 = 95;
+        document.getElementById('sl-e1').value = '70';
+        document.getElementById('sl-e2').value = '95';
+        updateUI();
+      });
+
+      function setErrs(a, b, c, d) {
+        st.err1 = a; st.err2 = b; st.err3 = c; st.err4 = d;
+        document.getElementById('sl-err1').value = String(a);
+        document.getElementById('sl-err2').value = String(b);
+        document.getElementById('sl-err3').value = String(c);
+        document.getElementById('sl-err4').value = String(d);
+        updateUI();
+      }
+      document.getElementById('pre-err18').addEventListener('click', function () { setErrs(15, 3, 5, 9); });
+      document.getElementById('pre-err22').addEventListener('click', function () { setErrs(18, 3, 9, 5); });
+      document.getElementById('pre-err12').addEventListener('click', function () { setErrs(8, 2, 6, 3); });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+        if (term === 'series') { st.tab = 'series'; updateUI(); }
+        else if (term === 'fick') { st.tab = 'fick'; updateUI(); }
+        else if (term === 'err') { st.tab = 'err'; updateUI(); }
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

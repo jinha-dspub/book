@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>w10 덕트 직관 마찰손실 32배 폭증 & 각형 상당직경 실험실</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/widget.css">
+</head>
+<body>
+  <div class="widget-shell">
+    <section class="canvas-panel">
+      <div class="canvas-head">
+        <span>유량 Q 고정 · 직경 D 축소 시 v(4배) → VP(16배) → 마찰손실 ΔPf(32배!) 폭증</span>
+        <span class="embed-badge">Canvas D⁵ Scaling Lab</span>
+      </div>
+      <div class="canvas-stage">
+        <canvas id="sim-canvas" aria-label="덕트 직경 변화에 따른 마찰손실 32배 폭증 시뮬레이션"></canvas>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="kpi-grid">
+        <div class="kpi-box is-danger">
+          <div class="kpi-label">마찰손실 배율 (D₀/D)⁵</div>
+          <div class="kpi-value" id="kpi-pf">32.0배</div>
+        </div>
+        <div class="kpi-box is-accent">
+          <div class="kpi-label">동압 VP 배율 (D₀/D)⁴</div>
+          <div class="kpi-value" id="kpi-vp">16.0배</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">유속 v 배율 (D₀/D)²</div>
+          <div class="kpi-value" id="kpi-v">4.0배</div>
+        </div>
+        <div class="kpi-box is-ok">
+          <div class="kpi-label">각형 상당직경 (등유속/등유량)</div>
+          <div class="kpi-value" id="kpi-de">0.24 / 0.27 m</div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>덕트 직경 비율 D / D₀ (유량 Q 일정)</span>
+          <span class="control-val" id="val-ratio">0.50 (절반!)</span>
+        </div>
+        <input type="range" id="sl-ratio" min="0.50" max="1.25" step="0.05" value="0.50">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>각형 덕트 장변 a × 단변 b (상당직경 비교)</span>
+          <span class="control-val" id="val-ab">0.30 m × 0.20 m</span>
+        </div>
+        <input type="range" id="sl-a" min="0.20" max="0.60" step="0.05" value="0.30">
+        <input type="range" id="sl-b" min="0.10" max="0.40" step="0.05" value="0.20">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>곡관 각도 θ (90° 기준 ζ=0.27, VP=14)</span>
+          <span class="control-val" id="val-ang">90° → ΔP = 3.78 mmH₂O</span>
+        </div>
+        <input type="range" id="sl-ang" min="30" max="180" step="15" value="90">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>기출 프리셋</span></div>
+        <div class="preset-row">
+          <button type="button" class="chip-btn" id="pre-base">기준 직경 (1.0배)</button>
+          <button type="button" class="chip-btn" id="pre-half">2020 기출 (직경 1/2 → 32배!)</button>
+          <button type="button" class="chip-btn" id="pre-rect">2019 기출 (0.3×0.2 → de 0.24m)</button>
+          <button type="button" class="chip-btn" id="pre-elbow">곡관 45° (손실 절반)</button>
+        </div>
+      </div>
+
+      <div class="insight-note" id="insight-note">
+        ΔPf = f·(L/D)·VP에서 유량 Q가 일정하면 v ∝ 1/D², VP ∝ 1/D⁴이고 분모에 D가 하나 더 있어 ΔPf ∝ 1/D⁵! 직경 절반 = 2⁵ = 32배 폭증!
+      </div>
+    </aside>
+  </div>
+
+  <script src="../js/physics-lab.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.IHPhysics.PALETTE;
+      const canvas = document.getElementById('sim-canvas');
+      const flow = new window.IHPhysics.FlowFieldEngine(90);
+
+      const st = {
+        ratio: 0.50,
+        rectA: 0.30,
+        rectB: 0.20,
+        angle: 90,
+        litTerm: null
+      };
+
+      const vSp = new window.IHPhysics.SpringValue(4.0, 85, 12);
+      const vpSp = new window.IHPhysics.SpringValue(16.0, 85, 12);
+      const pfSp = new window.IHPhysics.SpringValue(32.0, 85, 12);
+
+      const slRatio = document.getElementById('sl-ratio');
+      const slA = document.getElementById('sl-a');
+      const slB = document.getElementById('sl-b');
+      const slAng = document.getElementById('sl-ang');
+
+      function compute() {
+        const inv = 1 / st.ratio;
+        const vMult = inv * inv;
+        const vpMult = vMult * vMult;
+        const pfMult = vpMult * inv; // 1/D^5
+        const deVel = (2 * st.rectA * st.rectB) / (st.rectA + st.rectB);
+        const deFlow = 1.30 * Math.pow(st.rectA * st.rectB, 0.625) / Math.pow(st.rectA + st.rectB, 0.25);
+        const elbowDp = 0.27 * (st.angle / 90) * 14.0;
+        return { vMult, vpMult, pfMult, deVel, deFlow, elbowDp };
+      }
+
+      function updateUI() {
+        const m = compute();
+        vSp.setTarget(m.vMult);
+        vpSp.setTarget(m.vpMult);
+        pfSp.setTarget(m.pfMult);
+
+        document.getElementById('val-ratio').textContent =
+          st.ratio.toFixed(2) + (Math.abs(st.ratio - 0.5) < 0.01 ? ' (직경 절반!)' : '');
+        document.getElementById('val-ab').textContent =
+          st.rectA.toFixed(2) + ' m × ' + st.rectB.toFixed(2) + ' m';
+        document.getElementById('val-ang').textContent =
+          st.angle + '° → ΔP = ' + m.elbowDp.toFixed(2) + ' mmH₂O';
+
+        document.getElementById('kpi-pf').textContent = m.pfMult.toFixed(1) + '배';
+        document.getElementById('kpi-vp').textContent = m.vpMult.toFixed(1) + '배';
+        document.getElementById('kpi-v').textContent = m.vMult.toFixed(2) + '배';
+        document.getElementById('kpi-de').textContent =
+          m.deVel.toFixed(2) + ' / ' + m.deFlow.toFixed(2) + ' m';
+
+        document.getElementById('insight-note').textContent =
+          '직경 ' + st.ratio.toFixed(2) + 'D₀ → 유속 ' + m.vMult.toFixed(1) + '배 → 동압 ' +
+          m.vpMult.toFixed(1) + '배 → 마찰손실 ' + m.pfMult.toFixed(1) +
+          '배! 각형 상당직경: 등유속 2ab/(a+b)=' + m.deVel.toFixed(2) + 'm, 등유량(Huebscher)=' + m.deFlow.toFixed(2) + 'm.';
+      }
+
+      let lastW = 540;
+      let lastH = 380;
+
+      function spawnParticle(w, h) {
+        const cy = h * 0.26;
+        const halfH = Math.max(12, Math.min(54, 44 * st.ratio));
+        return {
+          x: 24 + Math.random() * 20,
+          y: cy + (Math.random() - 0.5) * (halfH * 1.7),
+          lane: (Math.random() - 0.5) * 1.7,
+          size: 1.8
+        };
+      }
+
+      flow.init(function () { return spawnParticle(lastW, lastH); });
+
+      function drawScene(ctx, w, h) {
+        const cy = h * 0.25;
+        const baseHalf = Math.min(48, h * 0.13);
+        const curHalf = Math.max(14, baseHalf * st.ratio);
+        const xL = 22;
+        const xR = w - 22;
+
+        // Reference dashed original duct (D0)
+        ctx.strokeStyle = P.navy4;
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([5, 4]);
+        ctx.strokeRect(xL, cy - baseHalf, xR - xL, baseHalf * 2);
+        ctx.setLineDash([]);
+
+        // Active duct body
+        ctx.fillStyle = P.tint;
+        ctx.fillRect(xL, cy - curHalf, xR - xL, curHalf * 2);
+        ctx.strokeStyle = (st.litTerm === 'diam_d' || st.litTerm === 'd5') ? P.accent : P.navy;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(xL, cy - curHalf);
+        ctx.lineTo(xR, cy - curHalf);
+        ctx.moveTo(xL, cy + curHalf);
+        ctx.lineTo(xR, cy + curHalf);
+        ctx.stroke();
+
+        ctx.font = 'bold 12px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('기준 직경 D₀ (점선) vs 현재 D = ' + st.ratio.toFixed(2) + ' D₀ (유량 Q 동일)', xL, cy - baseHalf - 10);
+
+        // 3 dramatic horizontal/vertical scaling bars in bottom half
+        const chartY = h * 0.50;
+        const chartH = h - chartY - 14;
+        ctx.fillStyle = P.surface;
+        ctx.strokeStyle = P.grid;
+        ctx.lineWidth = 1.2;
+        ctx.fillRect(14, chartY, w - 28, chartH);
+        ctx.strokeRect(14, chartY, w - 28, chartH);
+
+        const bars = [
+          { lbl: '유속 v ∝ 1/D²', val: vSp.value, color: P.navyMid, lit: false },
+          { lbl: '동압 VP ∝ 1/D⁴', val: vpSp.value, color: P.accent, lit: st.litTerm === 'vp' },
+          { lbl: '마찰손실 ΔPf ∝ 1/D⁵', val: pfSp.value, color: P.danger, lit: st.litTerm === 'd5' || st.litTerm === 'f_fric' }
+        ];
+
+        const maxVal = 34;
+        const padL = 136;
+        const barMaxW = Math.max(80, w - padL - 74);
+        const rowH = Math.min(38, (chartH - 28) / 3);
+
+        ctx.font = 'bold 11.5px NanumGothic, sans-serif';
+        ctx.fillStyle = P.navy;
+        ctx.fillText('직경 축소 배율 비교 (기준 D₀ = 1.0×)', 22, chartY + 18);
+
+        bars.forEach(function (b, i) {
+          const y = chartY + 28 + i * rowH;
+          const bw = Math.min(barMaxW, Math.max(4, (b.val / maxVal) * barMaxW));
+
+          ctx.fillStyle = P.ink;
+          ctx.font = 'bold 11.5px NanumGothic, sans-serif';
+          ctx.fillText(b.lbl, 22, y + 16);
+
+          ctx.fillStyle = '#EEF3F7';
+          ctx.fillRect(padL, y + 3, barMaxW, 20);
+
+          ctx.fillStyle = b.color;
+          ctx.fillRect(padL, y + 3, bw, 20);
+          if (b.lit) {
+            ctx.strokeStyle = P.navy;
+            ctx.lineWidth = 2;
+            ctx.strokeRect(padL, y + 3, bw, 20);
+          }
+
+          ctx.fillStyle = b.color;
+          ctx.font = 'bold 12px NanumGothic, sans-serif';
+          ctx.fillText(b.val.toFixed(1) + '×', padL + bw + 6, y + 17);
+        });
+      }
+
+      let lastTime = performance.now();
+      function frame(now) {
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        vSp.step(dt);
+        vpSp.step(dt);
+        pfSp.step(dt);
+
+        const { ctx, w, h } = window.IHPhysics.fitCanvas(canvas);
+        lastW = w;
+        lastH = h;
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = P.bg;
+        ctx.fillRect(0, 0, w, h);
+
+        drawScene(ctx, w, h);
+
+        const cy = h * 0.25;
+        const baseHalf = Math.min(48, h * 0.13);
+        const curHalf = Math.max(14, baseHalf * st.ratio);
+        const spd = Math.min(420, 80 / (st.ratio * st.ratio));
+
+        flow.step(
+          dt,
+          function (px, py, p) {
+            const ty = cy + p.lane * (curHalf - 4);
+            return { vx: spd, vy: (ty - py) * 8 };
+          },
+          function () { return spawnParticle(w, h); },
+          function (p) { return p.x > w - 24 || p.age > 4.5; }
+        );
+        flow.draw(ctx, function () {
+          return st.ratio <= 0.60 ? P.danger : P.navyMid;
+        });
+
+        requestAnimationFrame(frame);
+      }
+
+      slRatio.addEventListener('input', function () {
+        st.ratio = parseFloat(slRatio.value);
+        updateUI();
+      });
+      slA.addEventListener('input', function () {
+        st.rectA = parseFloat(slA.value);
+        updateUI();
+      });
+      slB.addEventListener('input', function () {
+        st.rectB = parseFloat(slB.value);
+        updateUI();
+      });
+      slAng.addEventListener('input', function () {
+        st.angle = parseInt(slAng.value, 10);
+        updateUI();
+      });
+
+      document.getElementById('pre-base').addEventListener('click', function () {
+        st.ratio = 1.00; slRatio.value = '1.00'; updateUI();
+      });
+      document.getElementById('pre-half').addEventListener('click', function () {
+        st.ratio = 0.50; slRatio.value = '0.50'; updateUI();
+      });
+      document.getElementById('pre-rect').addEventListener('click', function () {
+        st.rectA = 0.30; st.rectB = 0.20;
+        slA.value = '0.30'; slB.value = '0.20';
+        updateUI();
+      });
+      document.getElementById('pre-elbow').addEventListener('click', function () {
+        st.angle = 45; slAng.value = '45'; updateUI();
+      });
+
+      window.IHPhysics.listenHighlightTerm(function (term) {
+        st.litTerm = term;
+      });
+
+      updateUI();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>
